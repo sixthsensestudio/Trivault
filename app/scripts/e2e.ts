@@ -8,14 +8,14 @@
 import { generatePrivateKey } from 'viem/accounts'
 import { node } from '@zama-fhe/sdk/node'
 import { SAMPLE_BANK, decodeContent } from '../src/lib/bank.ts'
-import { chainOf } from '../src/lib/chain.ts'
+import { defaultRpc } from '../src/lib/chain.ts'
 import { Leaderboard, Phase, TieBreak, TrivaultClient, explain } from '../src/lib/client.ts'
 import { localFhe } from '../src/lib/fhe-local.ts'
 import { zamaFhe } from '../src/lib/fhe-zama.ts'
 import { layoutOf } from '../src/lib/shuffle.ts'
 
 const chainId = Number(process.env.CHAIN_ID ?? 31337)
-const rpcUrl = process.env.RPC_URL ?? chainOf(chainId).rpcUrls.default.http[0]
+const rpcUrl = process.env.RPC_URL || defaultRpc(chainId)
 const bundlerUrl = process.env.BUNDLER_URL ?? 'http://127.0.0.1:8787/api/bundler'
 const leaderboard = process.env.LEADERBOARD === 'final' ? Leaderboard.FinalOnly : Leaderboard.EveryRound
 const USDT = 1_000_000n
@@ -35,6 +35,8 @@ const step = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
   try {
     const out = await fn()
     console.log(`  ✓ ${label} (${((Date.now() - t) / 1000).toFixed(1)}s)`)
+    // Each wallet reads through a load-balanced public RPC. Give every node a block to see the step.
+    if (chainId !== 31337) await new Promise((r) => setTimeout(r, 13_000))
     return out
   } catch (e) {
     console.log(`  ✗ ${label}: ${explain(e)}`)
@@ -102,7 +104,9 @@ async function main() {
       Promise.all(players.map((p) => p.myScore(gameId))),
     )
     console.log(`    private scores: ${mine.join(', ')}`)
-    const publicScores = (await host.getPlayers(gameId)).map((p) => p.score)
+    // Joins land on-chain in any order, so match standings to wallets by address.
+    const standings = await host.getPlayers(gameId)
+    const publicScores = players.map((p) => standings.find((s) => s.account === p.address)?.score)
     if (round < rounds) {
       if (leaderboard === Leaderboard.FinalOnly) expect(after.scoresRound === 0, 'standings are still sealed')
       else expect(publicScores.join() === mine.map(Number).join(), 'public standings match')

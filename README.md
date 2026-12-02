@@ -140,18 +140,20 @@ cd app && PLAYERS=12 npm run fork-check     # a full game on a local fork of Sep
 
 `fork-check` is a dress rehearsal that costs no test ETH. It plays a game against a fork of Sepolia, so Zama's
 real ACL, executor and input verifier, the real cUSDT, the real EntryPoint and real relayer input proofs are all
-in play. Only decryption is faked, because a fork's ciphertexts never reach Zama's coprocessor.
+in play. Only decryption is faked, because a fork's ciphertexts never reach Zama's coprocessor. Treat its gas
+figures as a lower bound: FHE calls measured about three times higher on Sepolia itself.
 
 The contract tests cover both leaderboard modes, both tie rules, forged draws and results, the vault
-(deposits, refunds, split payouts), ending early, the paymaster policy, and a 40-player game checked against
+(deposits, refunds, split payouts), ending early, the paymaster policy, and a game at full capacity checked against
 Sepolia's per-transaction gas cap.
 
 ## Deploy to Sepolia
 
-1. Put a funded key in `hardhat/.env` (`DEPLOYER_PRIVATE_KEY`). About 0.3 Sepolia ETH covers deployment,
+1. Put a funded key in `hardhat/.env` (`DEPLOYER_PRIVATE_KEY`). About 0.1 Sepolia ETH covers deployment,
    the paymaster deposit (0.1 ETH by default, `PAYMASTER_DEPOSIT` to change it) and the relayer float.
-   A 12-player, 2-round game uses about 27M gas in total. Wallets offer a tip between 0.01 and 2 gwei, so
-   that game costs the sponsor between 0.0003 and 0.054 ETH depending on how busy Sepolia is.
+   A 3-player, 2-round game used about 30M gas on Sepolia; a full 10-player game is two to three times
+   that. Wallets offer a tip between 0.01 and 0.2 gwei, so a 3-player game costs the sponsor about 0.0003 ETH
+   on a quiet network and at most 0.006 ETH during a fee spike.
 2. `cd hardhat && npm run deploy:sepolia`. This deploys the contracts, deposits ETH for the paymaster, and
    writes the addresses to `app/src/lib/generated.ts`.
 3. Put a relayer key in `app/.env` (`RELAYER_PRIVATE_KEY`; it can be the same key).
@@ -161,6 +163,18 @@ Sepolia's per-transaction gas cap.
 
 To verify the deployment end to end: `cd app && CHAIN_ID=11155111 npm run e2e` while the server is running.
 
+The server and the app read the chain through several keyless public RPCs with failover. Set `RPC_URL` (server)
+and `VITE_RPC_URL` (app) to your own endpoint, or a comma-separated list, if you have one.
+
+### Current Sepolia deployment
+
+| Contract | Address |
+| --- | --- |
+| Trivault | `0xEE2feBA8eE0DC4d718Ba8ecbE69F66382E4A901F` |
+| TrivaultVault | `0xeb0e72687F1aBEf5B22B3138ED1A8b54241b1AFF` |
+| TrivaultPaymaster | `0x23007a6eE0cFAA594ED857e8BbF3BC3C0331Ab42` |
+| cUSDT (Zama mock) | `0x4E7B06D78965594eB5EF5414c357ca21E1554491` |
+
 ## Limits worth knowing
 
 - **Speed.** Sepolia produces a block every 12 seconds and decryptions take a few seconds, so a round takes
@@ -169,7 +183,7 @@ To verify the deployment end to end: `cd app && CHAIN_ID=11155111 npm run e2e` w
 - **Shuffle.** Each player gets one of 8 layouts per round (rotation and mirroring of the four options),
   chosen by 3 bits of their private seed. That is enough to make positions meaningless between players,
   while keeping the encrypted un-shuffle to a handful of cheap operations.
-- **Capacity.** Up to 40 players, 40 bank questions and 20 rounds per game.
+- **Capacity.** Up to 10 players, 40 bank questions and 20 rounds per game.
 - **The host knows the answers.** The contract keeps the host from joining with the hosting wallet, but a
   host could play from another device. The host is the one funding the prize.
 - **Question bank storage.** The texts and the commitment secret live in the host's browser. Hosting must
