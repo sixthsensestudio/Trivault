@@ -8,7 +8,7 @@ import { Leaderboard, Phase, TieBreak, answer, balanceOf, createGame, deployEnv,
 const GAS_BUDGET = 12_000_000n;
 
 describe("Trivault at full capacity", function () {
-  it("runs a 40-player game within the per-transaction gas cap", async function () {
+  it("runs a full game within the per-transaction gas cap", async function () {
     if (!fhevm.isMock) this.skip();
     this.timeout(600_000);
     const [funder, host] = await ethers.getSigners();
@@ -27,7 +27,7 @@ describe("Trivault at full capacity", function () {
       tieBreak: TieBreak.SplitPrize,
       prizeBps: [5000, 2000, 1500, 1000, 500],
     });
-    await (await fund(env, host, gameId, 400_000_000n)).wait();
+    await (await fund(env, host, gameId, BigInt(max) * 10_000_000n)).wait();
     for (const [i, p] of players.entries()) await (await env.game.connect(p).joinGame(gameId, `P${i}`)).wait();
     await expect(env.game.connect(funder).joinGame(gameId, "late")).to.be.revertedWithCustomError(env.game, "GameFull");
 
@@ -42,7 +42,7 @@ describe("Trivault at full capacity", function () {
     expect(close!.gasUsed).to.be.lt(GAS_BUDGET);
     expect(reveal!.gasUsed).to.be.lt(GAS_BUDGET);
 
-    // Everyone tied: the whole pool is split 40 ways, paid 5 winners per transaction.
+    // Everyone tied: the whole pool is split between everyone, paid 5 winners per transaction.
     let rounds = 0;
     while (!(await env.game.getGame(gameId)).settled) {
       const receipt = await (await env.game.connect(funder).processPayouts(gameId)).wait();

@@ -146,15 +146,15 @@ contract Trivault is ZamaEthereumConfig, ITrivaultFunding {
 
     // -------------------------------------------------------------- constants
 
-    uint256 public constant MAX_PLAYERS = 40;
+    uint256 public constant MAX_PLAYERS = 10;
     uint256 public constant MAX_BANK = 40;
     uint256 public constant MAX_ROUNDS = 20;
     uint256 public constant MAX_PLACES = 5;
     uint256 public constant OPTIONS = 4;
     uint16 public constant POINTS = 100;
     uint256 public constant MAX_PAYOUTS_PER_TX = 5;
-    /// @notice Gas that must be available before each vault call. A payout uses about half of this on Sepolia.
-    uint256 public constant PAYOUT_GAS = 1_000_000;
+    /// @notice Gas that must be available before each vault call. A payout uses about 1.3M on Sepolia.
+    uint256 public constant PAYOUT_GAS = 2_000_000;
     /// @notice After this long without progress anyone may end a game the host walked away from.
     uint256 public constant STALL_TIMEOUT = 15 minutes;
 
