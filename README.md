@@ -33,13 +33,29 @@ The same disclaimer is shown at the bottom of every screen of the app (`app/src/
      the question;
    - every player sees the four options in an order derived from their private seed, so "the second one"
      means nothing to anyone else;
-   - a player taps a position; the app encrypts it; the contract undoes that player's shuffle under
-     encryption, compares with the encrypted key, and adds the points to the player's encrypted score;
+   - a player taps a position; the app sends it encrypted (all four possible taps are encrypted ahead of
+     time, so the tap itself is instant); the contract undoes that player's shuffle under encryption, compares with the encrypted key, and adds the points to the player's encrypted score;
    - when the round closes, the correct answer is revealed (with a proof). Standings are revealed too if
      the host chose a round-by-round leaderboard. Otherwise they stay sealed.
 5. **Players can decrypt their own score at any time.** Nobody else can.
 6. **The end.** The final scores are decrypted with a proof, the contract ranks the players, and in that
    same transaction the vault pays the winners' wallets. Each winner decrypts their own prize.
+
+## How it feels to play
+
+The waits a blockchain game has are played as part of the show instead of being hidden behind spinners.
+
+- **Dial**, a small safe with a face in its combination dial, reacts to every phase: waving in the lobby,
+  spinning while a question is drawn, hushing when an answer is sealed, cheering or sulking at the result.
+- **Sound** is synthesised in the browser (no audio files): a lobby groove, a ticking pulse while a question
+  is open, a drum roll while the network unseals, stingers for right and wrong, a podium fanfare. The top
+  bar has a sound toggle.
+- **Each question** opens with a get-ready beat, then four coloured tiles pop in next to a round clock.
+- **Results** arrive as a verdict with confetti, the answer flipping in, and standings whose rows slide to
+  their new rank while scores count up. The podium steps up one place at a time.
+
+`app/src/app/sound.ts`, `mascot.tsx` and `fx.tsx` hold all of it. Motion is switched off for visitors who
+ask for reduced motion.
 
 ## What stays encrypted
 
@@ -178,8 +194,8 @@ and `VITE_RPC_URL` (app) to your own endpoint, or a comma-separated list, if you
 ## Limits worth knowing
 
 - **Speed.** Sepolia produces a block every 12 seconds and decryptions take a few seconds, so a round takes
-  about a minute and a half. The app stops accepting answers 20 seconds before the on-chain deadline so
-  they still land in time.
+  about a minute and a half. The host sets thinking time only; the app adds 40 seconds on-chain so the
+  question can reach every screen and answers can land. An answer locks in 10 to 20 seconds after the tap.
 - **Shuffle.** Each player gets one of 8 layouts per round (rotation and mirroring of the four options),
   chosen by 3 bits of their private seed. That is enough to make positions meaningless between players,
   while keeping the encrypted un-shuffle to a handful of cheap operations.

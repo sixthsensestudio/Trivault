@@ -50,8 +50,9 @@ function expect(cond: boolean, message: string) {
 
 async function main() {
   const host = make()
-  const players = [make(), make(), make()]
-  const names = ['Ada', 'Bo', 'Cy']
+  const count = Math.max(3, Number(process.env.PLAYERS ?? 3)) // PLAYERS=10 fills a game
+  const players = Array.from({ length: count }, make)
+  const names = ['Ada', 'Bo', 'Cy', ...Array.from({ length: count - 3 }, (_, i) => `P${i + 4}`)]
   const bank = SAMPLE_BANK.slice(0, 6)
   // Ada always answers right, Bo is right on the first round only, Cy never is.
   const plan = (player: number, round: number) => player === 0 || (player === 1 && round === 1)
@@ -75,7 +76,7 @@ async function main() {
   expect((await host.poolSize(gameId, true)) === 100n * USDT, 'host reads the pool')
   expect((await players[0].poolSize(gameId, false)) === 100n * USDT, 'players read the disclosed pool')
 
-  await step('three players join with the PIN', () => Promise.all(players.map((p, i) => p.joinGame(gameId, names[i]))))
+  await step(`${count} players join with the PIN`, () => Promise.all(players.map((p, i) => p.joinGame(gameId, names[i]))))
   const seeds = await step('each player privately decrypts their shuffle seed', () => Promise.all(players.map((p) => p.mySeed(gameId))))
 
   await step('host starts the game (first question is drawn with FHE randomness)', () => host.startGame(gameId))
@@ -122,7 +123,7 @@ async function main() {
 
   const balances = await step('winners privately decrypt their cUSDT balance', () => Promise.all(players.map((p) => p.myBalance())))
   console.log(`    balances: ${balances.map((b) => Number(b) / 1e6).join(', ')} cUSDT`)
-  expect(balances[0] === 70n * USDT && balances[1] === 30n * USDT && balances[2] === 0n, 'prizes paid from the vault')
+  expect(balances[0] === 70n * USDT && balances[1] === 30n * USDT && balances.slice(2).every((b) => b === 0n), 'prizes paid from the vault')
   expect((await players[0].myPrize(winners[0].prize)) === 70n * USDT, 'winner decrypts the prize handle')
 
   console.log('All good.')
