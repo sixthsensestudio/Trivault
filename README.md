@@ -167,9 +167,9 @@ Sepolia's per-transaction gas cap.
 
 1. Put a funded key in `hardhat/.env` (`DEPLOYER_PRIVATE_KEY`). About 0.1 Sepolia ETH covers deployment,
    the paymaster deposit (0.1 ETH by default, `PAYMASTER_DEPOSIT` to change it) and the relayer float.
-   A 3-player, 2-round game used about 30M gas on Sepolia; a full 10-player game is two to three times
-   that. Wallets offer a tip between 0.01 and 0.2 gwei, so a 3-player game costs the sponsor about 0.0003 ETH
-   on a quiet network and at most 0.006 ETH during a fee spike.
+   On Sepolia a 3-player, 2-round game cost the sponsor about 0.0003 ETH and a full 10-player one about
+   0.0005 ETH. Wallets offer a tip between 0.01 and 0.2 gwei, so a fee spike can make a game at most 20
+   times dearer.
 2. `cd hardhat && npm run deploy:sepolia`. This deploys the contracts, deposits ETH for the paymaster, and
    writes the addresses to `app/src/lib/generated.ts`.
 3. Put a relayer key in `app/.env` (`RELAYER_PRIVATE_KEY`; it can be the same key).
