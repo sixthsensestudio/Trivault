@@ -65,11 +65,12 @@ async function main() {
     const orders = await Promise.all(players.map((p) => p.locator('.option').allInnerTexts()))
     console.log(`round ${round} layouts: ${orders.map((o) => o.join(' | ')).join('   vs   ')}`)
     const tapped = Date.now()
+    // Both tap straight away: thinking time is running for each of them.
     await players[0].locator('.option').first().click()
+    await players[1].locator('.option').nth(1).click()
     await players[0].getByText('Locked in').waitFor({ timeout: WAIT })
     console.log(`round ${round}: answer locked in ${((Date.now() - tapped) / 1000).toFixed(1)}s after the tap`)
     if (round === 1) await shot(players[0], '7-player-locked')
-    await players[1].locator('.option').nth(1).click()
     if (round === 1) {
       await players[0].waitForTimeout(700)
       await shot(players[0], '7b-player-unsealing')

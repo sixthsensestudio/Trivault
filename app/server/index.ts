@@ -76,6 +76,14 @@ const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dist')
 app.use(express.static(dist))
 app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')))
 
+// A failed RPC call somewhere in the background must not take the game server down with it.
+process.on('unhandledRejection', (reason) => {
+  console.error(`[server] unhandled rejection: ${reason instanceof Error ? reason.message.split('\n')[0] : String(reason)}`)
+})
+process.on('uncaughtException', (error) => {
+  console.error(`[server] uncaught exception: ${error.message.split('\n')[0]}`)
+})
+
 app.listen(port, () => {
   console.log(`Trivault server on :${port} (chain ${chainId}, relayer ${bundler.relayerAddress})`)
 })

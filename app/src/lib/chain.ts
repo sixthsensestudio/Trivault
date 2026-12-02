@@ -31,7 +31,7 @@ export function chainOf(chainId: number): Chain {
 const SEPOLIA_RPCS = [
   'https://ethereum-sepolia-rpc.publicnode.com',
   'https://sepolia.gateway.tenderly.co',
-  'https://1rpc.io/sepolia',
+  'https://rpc.sepolia.ethpandaops.io',
 ]
 
 /** The RPC setting used when none is configured: one URL, or several separated by commas. */
