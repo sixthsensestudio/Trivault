@@ -44,7 +44,9 @@ app.use((_req, res, next) => {
 })
 
 app.post('/api/bundler', async (req, res) => {
-  res.json(await bundler.rpc(req.body))
+  // JSON-RPC quantities are hex strings. Receipts from some nodes carry extra numeric fields as bigints.
+  const body = JSON.stringify(await bundler.rpc(req.body), (_key, value) => (typeof value === 'bigint' ? `0x${value.toString(16)}` : value))
+  res.type('application/json').send(body)
 })
 
 if (chainId === 31337) {

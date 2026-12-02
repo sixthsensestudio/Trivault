@@ -135,8 +135,10 @@ export function createBundler(options: BundlerOptions) {
   const log = options.log ?? (() => undefined)
   const batchWindowMs = options.batchWindowMs ?? 400
   const relayer = privateKeyToAccount(options.relayerKey)
-  const publicClient = createPublicClient({ chain, transport: http(options.rpcUrl) }) as PublicClient
-  const walletClient = createWalletClient({ account: relayer, chain, transport: http(options.rpcUrl) })
+  // Simulating a bundle of FHE calls can take a node well past viem's default 10 seconds.
+  const transport = http(options.rpcUrl, { timeout: 45_000 })
+  const publicClient = createPublicClient({ chain, transport }) as PublicClient
+  const walletClient = createWalletClient({ account: relayer, chain, transport })
 
   const queue: Pending[] = []
   const inFlight = new Set<string>() // senders with an operation in a bundle that is not mined yet
