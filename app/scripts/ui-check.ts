@@ -3,19 +3,23 @@
  * Needs the app (Vite or the server) and a chain it points at.
  *
  *   APP_URL=http://localhost:5173 SHOTS=/tmp/shots npx tsx scripts/ui-check.ts
+ *   On Sepolia add SECONDS=90 WAIT_MS=300000: blocks take 12 seconds and each step is a transaction.
  */
 import fs from 'node:fs'
 import { type Page, chromium } from 'playwright'
 
 const APP = process.env.APP_URL ?? 'http://localhost:5173'
 const SHOTS = process.env.SHOTS
-const WAIT = Number(process.env.STEP_TIMEOUT ?? 90_000)
+const pages: Record<string, Page> = {}
+const WAIT = Number(process.env.WAIT_MS ?? 90_000)
+const SECONDS = process.env.SECONDS ?? '20' // use 90 or more on Sepolia
 
 async function main() {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
   const browser = await chromium.launch()
   const open = async (name: string, viewport: { width: number; height: number }) => {
     const page = await (await browser.newContext({ viewport })).newPage()
+    pages[name] = page
     page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`))
     page.on('console', (m) => m.type() === 'error' && console.log(`[${name}] console: ${m.text().slice(0, 300)}`))
     return page
@@ -25,7 +29,7 @@ async function main() {
   const host = await open('host', { width: 1280, height: 860 })
   await host.goto(`${APP}/host/new`)
   await host.getByRole('spinbutton', { name: 'Rounds' }).fill('2')
-  await host.getByLabel('Seconds per question').fill('20')
+  await host.getByLabel('Seconds per question').fill(SECONDS)
   await host.getByText('Seal until the end').click()
   await shot(host, '1-host-setup')
   await host.getByRole('button', { name: 'Create game' }).click()
@@ -58,8 +62,10 @@ async function main() {
     }
     const orders = await Promise.all(players.map((p) => p.locator('.option').allInnerTexts()))
     console.log(`round ${round} layouts: ${orders.map((o) => o.join(' | ')).join('   vs   ')}`)
+    const tapped = Date.now()
     await players[0].locator('.option').first().click()
     await players[0].getByText('Locked in').waitFor({ timeout: WAIT })
+    console.log(`round ${round}: answer locked in ${((Date.now() - tapped) / 1000).toFixed(1)}s after the tap`)
     if (round === 1) await shot(players[0], '7-player-locked')
     await players[1].locator('.option').nth(1).click()
     if (round === 1) {
@@ -83,7 +89,12 @@ async function main() {
   await browser.close()
 }
 
-main().catch((e) => {
-  console.error(e)
+main().catch(async (e) => {
+  console.error(String(e).split('\n').slice(0, 3).join('\n'))
+  // Show what each screen looked like when it went wrong.
+  for (const [name, page] of Object.entries(pages)) {
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/fail-${name}.png`, fullPage: true }).catch(() => undefined)
+    console.error(`--- ${name}: ${(await page.locator('main').innerText().catch(() => '(no page)')).replace(/\n+/g, ' | ').slice(0, 400)}`)
+  }
   process.exit(1)
 })
