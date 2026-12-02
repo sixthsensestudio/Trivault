@@ -3,7 +3,7 @@
  * Needs the app (Vite or the server) and a chain it points at.
  *
  *   APP_URL=http://localhost:5173 SHOTS=/tmp/shots npx tsx scripts/ui-check.ts
- *   On Sepolia add SECONDS=90 WAIT_MS=300000: blocks take 12 seconds and each step is a transaction.
+ *   On Sepolia add WAIT_MS=300000: blocks take 12 seconds and each step is a transaction.
  */
 import fs from 'node:fs'
 import { type Page, chromium } from 'playwright'
@@ -12,7 +12,7 @@ const APP = process.env.APP_URL ?? 'http://localhost:5173'
 const SHOTS = process.env.SHOTS
 const pages: Record<string, Page> = {}
 const WAIT = Number(process.env.WAIT_MS ?? 90_000)
-const SECONDS = process.env.SECONDS ?? '20' // use 90 or more on Sepolia
+const SECONDS = process.env.SECONDS ?? '16' // thinking time; the app adds the network grace itself
 
 async function main() {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
@@ -29,7 +29,7 @@ async function main() {
   const host = await open('host', { width: 1280, height: 860 })
   await host.goto(`${APP}/host/new`)
   await host.getByRole('spinbutton', { name: 'Rounds' }).fill('2')
-  await host.getByLabel('Seconds per question').fill(SECONDS)
+  await host.getByLabel('Seconds to answer').fill(SECONDS)
   await host.getByText('Seal until the end').click()
   await shot(host, '1-host-setup')
   await host.getByRole('button', { name: 'Create game' }).click()
@@ -60,6 +60,8 @@ async function main() {
       await shot(host, '5-host-question')
       await shot(players[0], '6-player-question')
     }
+    await Promise.all(players.map((p) => p.locator('.option').first().waitFor({ timeout: WAIT })))
+    if (round === 1) await shot(players[0], '6b-player-answers')
     const orders = await Promise.all(players.map((p) => p.locator('.option').allInnerTexts()))
     console.log(`round ${round} layouts: ${orders.map((o) => o.join(' | ')).join('   vs   ')}`)
     const tapped = Date.now()
@@ -68,6 +70,11 @@ async function main() {
     console.log(`round ${round}: answer locked in ${((Date.now() - tapped) / 1000).toFixed(1)}s after the tap`)
     if (round === 1) await shot(players[0], '7-player-locked')
     await players[1].locator('.option').nth(1).click()
+    if (round === 1) {
+      await players[0].waitForTimeout(700)
+      await shot(players[0], '7b-player-unsealing')
+      await shot(host, '7c-host-unsealing')
+    }
     if (round === 1) {
       await host.getByRole('button', { name: 'Next question' }).waitFor({ timeout: WAIT })
       await players[0].getByText('Waiting for the host').waitFor({ timeout: WAIT })
