@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ANSWER_MARGIN, client, formatToken, picks, seedCache } from '../app/session'
-import { Board, Busy, Countdown, ErrorNote, Podium, Sealed, describeRules } from '../app/ui'
+import { Confetti, Glyph, Scene, TimerRing, Tips, useElapsed } from '../app/fx'
+import { Avatar, Mascot } from '../app/mascot'
+import { ANSWER_MARGIN, client, formatToken, picks, seedCache, thinkingTime } from '../app/session'
+import { music, sfx } from '../app/sound'
+import { Board, Busy, ErrorNote, Podium, Sealed, describeRules } from '../app/ui'
 import { useAction, useGame } from '../app/useGame'
 import { decodeContent } from '../lib/bank'
 import { type Winner, Phase } from '../lib/client'
@@ -75,6 +78,79 @@ export default function Play() {
   const content = useMemo(() => (game ? decodeContent(game.content) : null), [game?.content]) // eslint-disable-line react-hooks/exhaustive-deps
   const layout = useMemo(() => (seed !== null && round > 0 ? layoutOf(seed, round) : null), [seed, round])
 
+  // ---- the show: stages, sounds and bursts that follow the game's phases ----
+  const [shownAt, setShownAt] = useState<number | null>(null) // chain time the answers appeared
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [burst, setBurst] = useState(0)
+  const sceneKey = `${phase}-${round}`
+  const elapsed = useElapsed(sceneKey)
+  const hasAnswered = !!me?.answered || sent === round
+  const INTRO_MS = 2600
+  const stage: 'intro' | 'answers' = phase === Phase.Open && elapsed < INTRO_MS && (game ? game.deadline - ANSWER_MARGIN - now > 8 : false) && !hasAnswered ? 'intro' : 'answers'
+  const podiumStep = phase !== Phase.Finished ? 0 : elapsed > 4400 ? 3 : elapsed > 2800 ? 2 : elapsed > 1200 ? 1 : 0
+  const wasRight = !!game && game.answerRevealed && myPicks[round] !== undefined ? myPicks[round] === game.answer : null
+
+  useEffect(() => {
+    setShownAt(null)
+    setChosen(null)
+  }, [sceneKey])
+
+  useEffect(() => {
+    if (phase === Phase.Open && stage === 'answers' && shownAt === null) {
+      setShownAt(now)
+      if (!hasAnswered) [0, 1, 2, 3].forEach((i) => setTimeout(() => sfx.pop(i), i * 110))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, stage])
+
+  // Music follows the phase.
+  useEffect(() => {
+    if (!me) return
+    music.play(
+      phase === Phase.Lobby ? 'lobby' : phase === Phase.Reveal || (phase === Phase.Ready && round === 0) ? 'suspense' : phase === Phase.Open && !hasAnswered ? 'think' : null,
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, round, hasAnswered, !!me])
+  useEffect(() => () => music.play(null), [])
+  const crowd = players.length
+  useEffect(() => {
+    if (me && phase === Phase.Lobby && crowd > 1) sfx.join()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crowd])
+
+  // One-off sounds when a scene begins.
+  useEffect(() => {
+    if (!me) return
+    if (phase === Phase.Open) sfx.whoosh()
+    if (phase === Phase.Ready && round > 0) {
+      if (wasRight === true) {
+        sfx.correct()
+        setBurst((b) => b + 1)
+      } else if (wasRight === false) sfx.wrong()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneKey, !!me])
+
+  // The podium steps up one place at a time.
+  useEffect(() => {
+    if (podiumStep === 0) return
+    sfx.place(4 - podiumStep)
+    if (podiumStep === 3) {
+      sfx.fanfare()
+      setBurst((b) => b + 1)
+    }
+  }, [podiumStep])
+
+  // Ticks for the last seconds, and a sound when the vault pays.
+  const ticking = phase === Phase.Open && stage === 'answers' && !hasAnswered && game ? Math.min(game.deadline - ANSWER_MARGIN, (shownAt ?? now) + thinkingTime(game.roundDuration)) - now : 99
+  useEffect(() => {
+    if (ticking <= 5 && ticking > 0) sfx.tick(ticking <= 2)
+    if (ticking === 0) sfx.timeUp()
+  }, [ticking])
+  useEffect(() => {
+    if (prize !== null) sfx.payout()
+  }, [prize])
+
   if (!game) return <main className="narrow">{netError ? <ErrorNote message={netError} /> : <Busy>Loading the game…</Busy>}</main>
   if (game.phase === Phase.None) return <Missing />
   if (players.length > 0 && !me && game.phase !== Phase.Lobby) return <Spectator />
@@ -93,30 +169,50 @@ export default function Play() {
 
   const rules = describeRules(game)
   const answered = me.answered || sent === round
-  const secondsLeft = game.deadline - ANSWER_MARGIN - now
+  const thinking = thinkingTime(game.roundDuration)
+  const hardStop = game.deadline - ANSWER_MARGIN
+  // The clock starts when the answers appear on this screen, and never runs past what the chain allows.
+  const answerBy = shownAt !== null ? Math.min(hardStop, shownAt + thinking) : hardStop
+  const secondsLeft = answerBy - now
   const overdue = now - game.deadline
+  const onPodium = winners.some((w) => w.player.toLowerCase() === c.address.toLowerCase())
 
   async function tap(position: number) {
     if (!layout) return
+    sfx.tap()
     const option = layout[position]
+    setChosen(position)
     const ok = await run('Sending your sealed answer', async () => {
       await c.submitAnswer(gameId, position)
       picks.set(gameId, round, option)
       setSent(round)
+      sfx.lock()
     })
+    if (!ok) setChosen(null)
     if (ok) void refresh()
   }
 
   const myPick = myPicks[round]
   const gotIt = game.answerRevealed && myPick !== undefined ? myPick === game.answer : null
+  const showOptions = stage === 'answers'
 
   return (
-    <main className="narrow">
+    <main className="narrow play">
+      <Confetti burst={burst} />
       <div className="stack loose">
         {game.phase === Phase.Lobby && (
-          <div className="stack center">
+          <Scene>
+            <Mascot mood="wave" size={150} label="Dial, the Trivault mascot, waving" />
             <h1>You're in, {me.nickname}.</h1>
             <p className="lede">Waiting for the host to start {game.name ? `“${game.name}”` : 'the game'}.</p>
+            <div className="crowd">
+              {players.map((p) => (
+                <span key={p.account} className={`player-chip ${p.account === me.account ? 'me' : ''}`}>
+                  <Avatar address={p.account} size={28} />
+                  {p.nickname}
+                </span>
+              ))}
+            </div>
             <div className="panel stack" style={{ width: '100%', textAlign: 'left' }}>
               <dl className="facts">
                 <div>
@@ -130,7 +226,7 @@ export default function Play() {
                 <div>
                   <dt>Rounds</dt>
                   <dd>
-                    {game.rounds}, {game.roundDuration}s each
+                    {game.rounds}, {thinking}s to answer
                   </dd>
                 </div>
                 <div>
@@ -143,52 +239,70 @@ export default function Play() {
                 </div>
               </dl>
             </div>
-            <div className="chips" style={{ justifyContent: 'center' }}>
-              {players.map((p) => (
-                <span key={p.account} className={`chip ${p.account === me.account ? 'me' : ''}`}>
-                  {p.nickname}
-                </span>
-              ))}
-            </div>
             <p className="quiet">{seed === null ? 'Decrypting your private shuffle…' : 'Your private shuffle is ready.'}</p>
-          </div>
+          </Scene>
         )}
 
         {game.phase === Phase.Ready && game.round === 0 && (
-          <div className="stack center">
-            <h1>Get ready.</h1>
-            <p className="lede">The first question is being drawn.</p>
-          </div>
+          <Scene>
+            <Mascot mood="spin" size={170} />
+            <h1>Spinning the dial.</h1>
+            <Tips
+              lines={[
+                'The contract is drawing a question with encrypted randomness.',
+                'Nobody knows which one comes up. Not even the host.',
+                'Your answer options are shuffled just for you.',
+              ]}
+            />
+          </Scene>
         )}
 
         {game.phase === Phase.Open && content && (
           <div className="stack">
-            <h3>
-              Question {game.round} of {game.rounds}
-            </h3>
-            <p className="question">{content.text}</p>
-            {!layout ? (
+            <div className="row spread">
+              <span className="round-tag">
+                Question {game.round} of {game.rounds}
+              </span>
+              {showOptions && !answered && secondsLeft > 0 && <TimerRing secondsLeft={secondsLeft} total={thinking} size={84} />}
+            </div>
+            <p className={`question ${stage === 'intro' ? 'intro' : ''}`}>{content.text}</p>
+
+            {stage === 'intro' ? (
+              <Scene tone="compact">
+                <Mascot mood="think" size={120} />
+                <p className="lede">Get ready…</p>
+              </Scene>
+            ) : !layout ? (
               <Busy>Decrypting your private shuffle…</Busy>
+            ) : answered ? (
+              <Scene tone="compact">
+                <Mascot mood="hush" size={130} />
+                <p className="result-banner">Locked in. Nobody can see what you picked.</p>
+                {myPick !== undefined && <p className="picked-line">You chose “{content.options[myPick]}”</p>}
+                <p className="quiet">
+                  {game.answers} of {players.length} answers sealed
+                </p>
+              </Scene>
+            ) : secondsLeft <= 0 && !busy ? (
+              <Scene tone="compact">
+                <Mascot mood="sad" size={120} />
+                <p className="result-banner">Time is up.</p>
+              </Scene>
             ) : (
-              <div className="options">
+              <div className={`options pop ${busy ? 'sending' : ''}`}>
                 {layout.map((option, position) => (
                   <button
                     key={position}
-                    className={`option ${answered && myPick !== option ? 'dim' : ''} ${answered && myPick === option ? 'picked' : ''}`}
+                    className={`option ${chosen !== null && chosen !== position ? 'dim' : ''} ${chosen === position ? 'picked' : ''}`}
+                    style={{ animationDelay: `${position * 110}ms` }}
                     disabled={answered || !!busy || secondsLeft <= 0}
                     onClick={() => void tap(position)}
                   >
-                    {content.options[option]}
+                    <Glyph index={position} />
+                    <span>{content.options[option]}</span>
                   </button>
                 ))}
               </div>
-            )}
-            {answered ? (
-              <p className="result-banner">Locked in. Nobody can see what you picked.</p>
-            ) : secondsLeft > 0 ? (
-              <Countdown secondsLeft={secondsLeft} total={game.roundDuration - ANSWER_MARGIN} />
-            ) : (
-              <p className="result-banner">Time is up.</p>
             )}
             {busy && <Busy>{busy}…</Busy>}
             {overdue > 25 && (
@@ -196,43 +310,60 @@ export default function Play() {
                 Close the round
               </button>
             )}
-            <p className="quiet">Your options are in an order only you have, so positions mean nothing to anyone else.</p>
+            {showOptions && !answered && secondsLeft > 0 && (
+              <p className="quiet">Your options are in an order only you have, so positions mean nothing to anyone else.</p>
+            )}
           </div>
         )}
 
         {game.phase === Phase.Reveal && (
-          <div className="stack center">
+          <Scene>
+            <div className="vault-door" aria-hidden>
+              <Mascot mood="spin" size={170} />
+            </div>
             <h1>{game.finalPending ? 'Unsealing the final scores.' : 'Unsealing the answer.'}</h1>
-            <Busy>The contract is checking the decryption proof…</Busy>
+            <Tips
+              lines={[
+                'The network is decrypting only what this round reveals.',
+                'The contract checks a proof before it believes the result.',
+                'Who picked what stays sealed for good.',
+              ]}
+            />
             {now - game.lastActivity > 40 && (
               <button className="btn plain" disabled={!!busy} onClick={() => void run('Unsealing the results', () => c.publishResults(gameId))}>
                 Unseal the results
               </button>
             )}
-          </div>
+          </Scene>
         )}
 
         {game.phase === Phase.Ready && game.round > 0 && (
           <div className="stack">
-            <h3>
+            <span className="round-tag">
               After question {game.round} of {game.rounds}
-            </h3>
-            {gotIt !== null ? (
-              <p className={`result-banner ${gotIt ? 'right' : 'wrong'}`}>{gotIt ? 'Correct. 100 points.' : 'Not this time.'}</p>
-            ) : (
-              <p className="result-banner">You did not answer this one.</p>
-            )}
-            {content && game.answerRevealed && (
-              <div className="card stack flat">
+            </span>
+            <Scene tone={`compact verdict ${gotIt === true ? 'right' : gotIt === false ? 'wrong' : ''}`}>
+              <Mascot mood={gotIt === true ? 'cheer' : gotIt === false ? 'sad' : 'peek'} size={130} />
+              {gotIt !== null ? (
+                <p className={`result-banner ${gotIt ? 'right' : 'wrong'}`}>{gotIt ? 'Correct. 100 points.' : 'Not this time.'}</p>
+              ) : (
+                <p className="result-banner">You did not answer this one.</p>
+              )}
+              {gotIt && <span className="points-fly">+100</span>}
+            </Scene>
+            {elapsed > 1600 && content && game.answerRevealed && (
+              <div className="card stack flat reveal-card">
                 <p className="quiet">{content.text}</p>
                 <p className="question">{content.options[game.answer]}</p>
               </div>
             )}
-            <div className="card stack">
-              <h3>Standings</h3>
-              <Board game={game} players={players} me={c.address} myScore={score} />
-              {game.scoresRound === 0 && <p className="quiet">The host sealed the leaderboard until the end. Your own score is decrypted only for you.</p>}
-            </div>
+            {elapsed > 2800 && (
+              <div className="card stack slide-in">
+                <h3>Standings</h3>
+                <Board game={game} players={players} me={c.address} myScore={score} />
+                {game.scoresRound === 0 && <p className="quiet">The host sealed the leaderboard until the end. Your own score is decrypted only for you.</p>}
+              </div>
+            )}
             <p className="quiet">Waiting for the host to open the next question.</p>
             {now - game.lastActivity > 15 * 60 && (
               <button className="btn plain" disabled={!!busy} onClick={() => void run('Ending the game', () => c.endEarly(gameId))}>
@@ -244,10 +375,10 @@ export default function Play() {
 
         {game.phase === Phase.Finished && (
           <div className="stack loose">
-            <h1>{winners.some((w) => w.player.toLowerCase() === c.address.toLowerCase()) ? `You're on the podium, ${me.nickname}.` : 'Final podium.'}</h1>
-            <Podium players={players} winners={winners} />
-            {winners.some((w) => w.player.toLowerCase() === c.address.toLowerCase()) && (
-              <p className="result-banner right">
+            <h1>{podiumStep < 3 ? 'And the podium is…' : onPodium ? `You're on the podium, ${me.nickname}.` : 'Final podium.'}</h1>
+            <Podium players={players} winners={winners} revealed={podiumStep} />
+            {podiumStep >= 3 && onPodium && (
+              <p className="result-banner right slide-in">
                 {prize !== null
                   ? `The vault paid ${formatToken(prize)} cUSDT to your wallet.`
                   : game.settled || pool !== null
@@ -255,10 +386,12 @@ export default function Play() {
                     : 'You won. This game had no prize pool.'}
               </p>
             )}
-            <div className="card stack">
-              <h3>Final standings</h3>
-              <Board game={game} players={players} me={c.address} myScore={score} />
-            </div>
+            {podiumStep >= 3 && (
+              <div className="card stack slide-in">
+                <h3>Final standings</h3>
+                <Board game={game} players={players} me={c.address} myScore={score} />
+              </div>
+            )}
             <Link className="btn plain" to="/">
               Play another game
             </Link>

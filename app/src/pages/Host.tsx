@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { client, formatToken, hostBank } from '../app/session'
-import { Board, Busy, Countdown, ErrorNote, LETTERS, Podium, describeRules } from '../app/ui'
+import { Confetti, Scene, TimerRing, Tips, useElapsed } from '../app/fx'
+import { Avatar, Mascot } from '../app/mascot'
+import { ANSWER_MARGIN, client, formatToken, hostBank, thinkingTime } from '../app/session'
+import { music, sfx } from '../app/sound'
+import { Board, Busy, ErrorNote, LETTERS, Podium, describeRules } from '../app/ui'
 import { useAction, useGame } from '../app/useGame'
 import { decodeContent } from '../lib/bank'
 import { type Winner, Phase } from '../lib/client'
@@ -53,6 +56,49 @@ export default function Host() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHost, phase, game?.settled])
 
+
+  // ---- the show: music, sounds and staged reveals that follow the game's phases ----
+  const [burst, setBurst] = useState(0)
+  const sceneKey = `${phase}-${round}`
+  const elapsed = useElapsed(sceneKey)
+  const podiumStep = phase !== Phase.Finished ? 0 : elapsed > 4400 ? 3 : elapsed > 2800 ? 2 : elapsed > 1200 ? 1 : 0
+  const joined = players.length
+  const sealedCount = game?.answers ?? 0
+
+  useEffect(() => {
+    if (!isHost) return
+    music.play(phase === Phase.Lobby ? 'lobby' : phase === Phase.Reveal || (phase === Phase.Ready && round === 0) ? 'suspense' : phase === Phase.Open ? 'think' : null)
+  }, [phase, round, isHost])
+  useEffect(() => () => music.play(null), [])
+  useEffect(() => {
+    if (!isHost) return
+    if (phase === Phase.Open) {
+      sfx.whoosh()
+      ;[0, 1, 2, 3].forEach((i) => setTimeout(() => sfx.pop(i), 150 + i * 110))
+    }
+    if (phase === Phase.Ready && round > 0) sfx.correct()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneKey, isHost])
+  useEffect(() => {
+    if (isHost && phase === Phase.Lobby && joined > 0) sfx.join()
+  }, [joined, isHost, phase])
+  useEffect(() => {
+    if (isHost && phase === Phase.Open && sealedCount > 0) sfx.lock()
+  }, [sealedCount, isHost, phase])
+  useEffect(() => {
+    if (podiumStep === 0) return
+    sfx.place(4 - podiumStep)
+    if (podiumStep === 3) {
+      sfx.fanfare()
+      setBurst((b) => b + 1)
+    }
+  }, [podiumStep])
+  const hostTick = phase === Phase.Open && game ? Math.min(thinkingTime(game.roundDuration), game.deadline - ANSWER_MARGIN - now) : 99
+  useEffect(() => {
+    if (hostTick <= 5 && hostTick > 0) sfx.tick(hostTick <= 2)
+    if (hostTick === 0) sfx.timeUp()
+  }, [hostTick])
+
   if (!game) return <main className="narrow">{netError ? <ErrorNote message={netError} /> : <Busy>Loading the game…</Busy>}</main>
   if (game.phase === Phase.None) return <Missing />
   if (!isHost) {
@@ -71,21 +117,36 @@ export default function Host() {
 
   const rules = describeRules(game)
   const content = decodeContent(game.content)
+  const thinking = thinkingTime(game.roundDuration)
+  const thinkLeft = Math.min(thinking, game.deadline - ANSWER_MARGIN - now)
   const joinUrl = `${location.origin}/?pin=${game.pin}`
   const lastRound = game.round === game.rounds
 
   return (
     <main>
+      <Confetti burst={burst} />
       <div className="host-grid">
         <div className="stack loose">
           {game.phase === Phase.Lobby && (
-            <div className="stack center">
+            <Scene>
               <p className="lede">Join at {location.host} with the PIN</p>
               <div className="pin-display">{game.pin}</div>
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn plain small" onClick={() => void navigator.clipboard?.writeText(joinUrl)}>
                   Copy join link
                 </button>
+              </div>
+              <div className="lobby-stage">
+                <Mascot mood={players.length ? 'wave' : 'idle'} size={150} label="Dial, the Trivault mascot" />
+                <div className="crowd big">
+                  {players.length === 0 && <p className="quiet">Nobody yet. Share the PIN.</p>}
+                  {players.map((p) => (
+                    <span key={p.account} className="player-chip">
+                      <Avatar address={p.account} size={36} />
+                      {p.nickname}
+                    </span>
+                  ))}
+                </div>
               </div>
               <button
                 className="btn big"
@@ -96,37 +157,53 @@ export default function Host() {
                 {players.length === 0 ? 'Waiting for players' : `Start with ${players.length} player${players.length > 1 ? 's' : ''}`}
               </button>
               {!bank && <ErrorNote message="This device does not hold this game's question bank, so it cannot open rounds." />}
-            </div>
+            </Scene>
           )}
 
           {game.phase === Phase.Ready && game.round === 0 && (
-            <div className="card stack">
-              <h2>Drawing the first question</h2>
-              <p>The contract drew a question with encrypted randomness. Fetching the proof and opening the round.</p>
-            </div>
+            <Scene>
+              <Mascot mood="spin" size={180} />
+              <h1>Spinning the dial.</h1>
+              <Tips
+                lines={[
+                  'The contract drew a question with encrypted randomness.',
+                  'Nobody knows which one comes up. Not even you.',
+                  'Fetching the proof and opening the round.',
+                ]}
+              />
+            </Scene>
           )}
 
           {game.phase === Phase.Open && content && (
             <div className="stack">
               <div className="row spread">
-                <h3>
+                <span className="round-tag">
                   Question {game.round} of {game.rounds}
-                </h3>
-                <span className="chip">
-                  {game.answers} of {players.length} answered
                 </span>
+                {thinkLeft > 0 ? <TimerRing secondsLeft={thinkLeft} total={thinking} /> : <span className="chip">Collecting the last answers…</span>}
               </div>
-              <p className="question">{content.text}</p>
-              <div className="options">
+              <p className="question big">{content.text}</p>
+              <div className="options pop">
                 {content.options.map((o, i) => (
-                  <div key={i} className="option static">
+                  <div key={i} className="option static neutral" style={{ animationDelay: `${i * 110}ms` }}>
                     <span className="slot">{LETTERS[i]}</span>
                     {o}
                   </div>
                 ))}
               </div>
-              <p className="quiet">Each player sees these four options in a different order.</p>
-              <Countdown secondsLeft={game.deadline - now} total={game.roundDuration} />
+              <div className="answer-meter">
+                <div className="crowd">
+                  {players.map((p) => (
+                    <span key={p.account} className={`face ${p.answered ? 'in' : ''}`} title={p.nickname}>
+                      <Avatar address={p.account} size={38} sealed={p.answered} />
+                    </span>
+                  ))}
+                </div>
+                <strong>
+                  {game.answers} of {players.length} answers sealed
+                </strong>
+              </div>
+              <p className="quiet">Each player sees these four options in a different order, and nobody sees who picked what.</p>
               <div>
                 <button className="btn plain" disabled={!!busy} onClick={() => void act('Closing the round', () => c.closeRound(gameId))}>
                   Close round now
@@ -136,21 +213,42 @@ export default function Host() {
           )}
 
           {game.phase === Phase.Reveal && (
-            <div className="card stack">
-              <h2>{game.finalPending ? 'Unsealing the final scores' : 'Unsealing the answer'}</h2>
-              <p>The network is decrypting what this round reveals. The contract checks the proof before anything is shown.</p>
-            </div>
+            <Scene>
+              <Mascot mood="spin" size={180} />
+              <h1>{game.finalPending ? 'Unsealing the final scores.' : 'Unsealing the answer.'}</h1>
+              <Tips
+                lines={[
+                  'The network is decrypting only what this round reveals.',
+                  'The contract checks a proof before it believes the result.',
+                  'Who picked what stays sealed for good.',
+                ]}
+              />
+            </Scene>
           )}
 
           {game.phase === Phase.Ready && game.round > 0 && (
             <div className="stack">
-              <h3>
+              <span className="round-tag">
                 After question {game.round} of {game.rounds}
-              </h3>
+              </span>
               {content && game.answerRevealed && (
-                <div className="card stack flat">
-                  <p className="quiet">{content.text}</p>
-                  <p className="question">{content.options[game.answer]}</p>
+                <>
+                  <p className="question">{content.text}</p>
+                  <div className="options">
+                    {content.options.map((o, i) => (
+                      <div key={i} className={`option static neutral ${i === game.answer ? 'correct' : 'dim'}`}>
+                        <span className="slot">{LETTERS[i]}</span>
+                        {o}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+              {elapsed > 1800 && (
+                <div className="card stack slide-in">
+                  <h3>Standings</h3>
+                  <Board game={game} players={players} />
+                  {game.scoresRound === 0 && <p className="quiet">Scores are sealed until the podium. Not even you can read them.</p>}
                 </div>
               )}
               <div className="row">
@@ -172,16 +270,18 @@ export default function Host() {
           {game.phase === Phase.Finished && (
             <div className="stack loose">
               <h1>Final podium</h1>
-              <Podium players={players} winners={winners} />
-              <p className="lede">
-                {pool == null
-                  ? 'No prize was locked for this game.'
-                  : game.settled
-                    ? winners.length
-                      ? 'The vault has paid the winners. Amounts stay encrypted: each winner decrypts their own.'
-                      : 'Nobody scored, so the vault returned the prize to you.'
-                    : 'Paying the winners from the vault.'}
-              </p>
+              <Podium players={players} winners={winners} revealed={podiumStep} />
+              {podiumStep >= 3 && (
+                <p className="lede slide-in">
+                  {pool == null
+                    ? 'No prize was locked for this game.'
+                    : game.settled
+                      ? winners.length
+                        ? 'The vault has paid the winners. Amounts stay encrypted: each winner decrypts their own.'
+                        : 'Nobody scored, so the vault returned the prize to you.'
+                      : 'Paying the winners from the vault.'}
+                </p>
+              )}
               <Link className="btn" style={{ maxWidth: 260 }} to="/host/new">
                 Host another game
               </Link>

@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from 'react-router-dom'
 import { DISCLAIMER } from './app/disclaimer'
+import { SoundToggle } from './app/fx'
 import { DEPLOYED, client } from './app/session'
 import Home from './pages/Home'
 import Host from './pages/Host'
@@ -14,13 +15,16 @@ export default function App() {
           <span className="brand-mark" aria-hidden />
           Trivault
         </Link>
-        {DEPLOYED && (
-          <span className="wallet" title={client().address}>
-            Your wallet {client().address.slice(0, 6)}…{client().address.slice(-4)}
-            <br />
-            Gas is on us
-          </span>
-        )}
+        <div className="topbar-right">
+          <SoundToggle />
+          {DEPLOYED && (
+            <span className="wallet" title={client().address}>
+              Your wallet {client().address.slice(0, 6)}…{client().address.slice(-4)}
+              <br />
+              Gas is on us
+            </span>
+          )}
+        </div>
       </header>
       {DEPLOYED ? (
         <Routes>

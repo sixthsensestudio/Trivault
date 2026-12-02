@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react'
+import { Mascot } from '../app/mascot'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { myGames, client } from '../app/session'
 import { Busy, ErrorNote } from '../app/ui'
@@ -39,6 +40,7 @@ export default function Home() {
     <main className="narrow">
       <div className="stack loose">
         <div className="stack">
+          <Mascot mood="wave" size={120} label="Dial, the Trivault mascot, waving" />
           <h1>Quiz night, with the answers locked in a vault.</h1>
           <p className="lede">
             Answers, scores and the prize stay encrypted on-chain. You only need a PIN: no wallet to install, no gas to pay.
