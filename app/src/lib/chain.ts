@@ -104,11 +104,12 @@ export function rpcTransport(rpc: string): Transport {
         try {
           const result = await send({ ...args, params }, options)
           if (args.method === 'eth_blockNumber') saw(result)
-          else if (result && typeof result === 'object') saw((result as { blockNumber?: unknown; number?: unknown }).blockNumber ?? (result as { number?: unknown }).number)
+          // Receipts name a mined block. Block objects are skipped: a node may hand back its pending block.
+          else if (args.method === 'eth_getTransactionReceipt' && result) saw((result as { blockNumber?: unknown }).blockNumber)
           return result
         } catch (error) {
           const text = `${(error as { details?: string }).details ?? ''} ${(error as Error).message ?? ''}`
-          if (!pinned || attempt >= 10 || !/header not found|block not found|unknown block|missing trie node/i.test(text)) throw error
+          if (!pinned || attempt >= 10 || !/header not found|block not found|unknown block|invalid block tag|missing trie node/i.test(text)) throw error
           await sleep(500)
         }
       }

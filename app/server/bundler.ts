@@ -231,7 +231,7 @@ export function createBundler(options: BundlerOptions) {
   }
 
   /** Finds a workable gas limit with eth_call, for nodes whose eth_estimateGas takes no state override. */
-  async function searchGas(request: { account: Address; to: Address; data: Hex }, stateOverride: StateOverride) {
+  async function searchGas(request: { account: Address; to: Address; data: Hex }, stateOverride?: StateOverride) {
     let low = 21_000n
     let high = MAX_BUNDLE_GAS
     while (high - low > high / 20n) {
@@ -262,13 +262,14 @@ export function createBundler(options: BundlerOptions) {
       // Surfaces the revert reason first: a call that fails here would fail on-chain too.
       await publicClient.call({ ...request, gas: MAX_BUNDLE_GAS, stateOverride })
       try {
-        gas = await publicClient.estimateGas({ ...request, stateOverride })
-      } catch (error) {
-        if (!stateOverride) throw error
-        gas = await searchGas(request, stateOverride) // node without state overrides in eth_estimateGas
+        // Bounded, because a node left to pick its own ceiling may try more than a transaction can carry.
+        gas = await publicClient.estimateGas({ ...request, gas: MAX_BUNDLE_GAS, stateOverride })
+      } catch {
+        gas = await searchGas(request, stateOverride) // e.g. a node without state overrides in eth_estimateGas
       }
     } catch (error) {
       const { message, data } = failure(error)
+      log(`cannot estimate operation from ${op.sender}: ${message}${describe(error)}`)
       throw new RpcError(-32521, `execution reverted: ${message}`, data)
     }
     // FHE calls forward most of their gas to the coprocessor contracts; keep generous headroom.
