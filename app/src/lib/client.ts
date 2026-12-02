@@ -59,6 +59,7 @@ export type Game = {
 export type PlayerInfo = { account: Address; nickname: string; answered: boolean; totalTime: number; score: number }
 export type Winner = { player: Address; place: number; numerator: bigint; denominator: bigint; prize: Hex }
 export type Call = { to: Address; data: Hex }
+type PreparedAnswer = { order: number[]; handles: readonly Hex[]; inputProof: Hex }
 
 export type ClientOptions = {
   chainId: number
@@ -122,6 +123,17 @@ function findRevertData(error: unknown): string | undefined {
   return undefined
 }
 
+/** Rejects if `work` has not settled in time, so a hung network request cannot freeze the game. */
+function timed<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms)
+    work.then(
+      (value) => (clearTimeout(timer), resolve(value)),
+      (error) => (clearTimeout(timer), reject(error)),
+    )
+  })
+}
+
 async function retry<T>(fn: () => Promise<T>, attempts: number, delayMs: number): Promise<T> {
   let last: unknown
   for (let i = 0; i < attempts; i++) {
@@ -152,6 +164,7 @@ export class TrivaultClient {
   private account: Promise<SmartAccount> | undefined
   private backend: Promise<FheBackend> | undefined
   private queue: Promise<unknown> = Promise.resolve()
+  private prepared?: Promise<PreparedAnswer>
 
   constructor(options: ClientOptions) {
     this.options = options
@@ -274,17 +287,42 @@ export class TrivaultClient {
     return this.backend
   }
 
-  /** Warms up the FHE runtime so the first answer is not slowed down by key downloads. */
-  async warmUp() {
-    try {
-      await this.encrypt(this.deployment.trivault, [{ type: 'euint8', value: 0n }])
-    } catch {
-      /* best effort */
+  /**
+   * Encrypts all four possible taps ahead of time, in one input proof.
+   *
+   * Building the proof is the slow part of answering (seconds on a laptop, longer on a phone), so it is
+   * done while the player waits and a tap only has to send. The four values go in a random order: the
+   * transaction shows which slot of the proof was used, and the shuffle keeps that from meaning anything.
+   * Each batch is used for one answer only, so two rounds never share a ciphertext.
+   */
+  prepareAnswer(): Promise<PreparedAnswer> {
+    if (!this.prepared) {
+      const order = [0, 1, 2, 3]
+      const random = crypto.getRandomValues(new Uint32Array(4))
+      for (let i = 3; i > 0; i--) {
+        const k = random[i] % (i + 1)
+        ;[order[i], order[k]] = [order[k], order[i]]
+      }
+      const batch = this.encrypt(this.deployment.trivault, order.map((value) => ({ type: 'euint8' as const, value: BigInt(value) }))).then(
+        (enc) => ({ order, handles: enc.handles, inputProof: enc.inputProof }),
+      )
+      this.prepared = batch
+      batch.catch(() => {
+        if (this.prepared === batch) this.prepared = undefined
+      })
     }
+    return this.prepared
+  }
+
+  /** Gets the FHE runtime and the first batch of encrypted taps ready while the player is in the lobby. */
+  async warmUp() {
+    await this.prepareAnswer().catch(() => undefined)
   }
 
   private async encrypt(contractAddress: Address, values: FheValue[]) {
-    return (await this.fhe()).encrypt(contractAddress, values)
+    const fhe = await this.fhe()
+    // The relayer occasionally leaves a request hanging: give up on it and ask again.
+    return retry(() => timed(fhe.encrypt(contractAddress, values), 60_000, 'Encryption'), 3, 1_000)
   }
 
   /** Decrypts values this wallet has been granted access to. Nobody else can. */
@@ -292,14 +330,14 @@ export class TrivaultClient {
     const live = handles.filter((h) => h !== ZERO_HANDLE)
     const fhe = await this.fhe()
     // Right after a transaction the relayer may not have indexed the new permission yet: retry briefly.
-    const values = live.length ? await retry(() => fhe.decryptPrivately(contractAddress, live), 8, 3_000) : []
+    const values = live.length ? await retry(() => timed(fhe.decryptPrivately(contractAddress, live), 45_000, 'Decryption'), 8, 3_000) : []
     return handles.map((h) => (h === ZERO_HANDLE ? 0n : values[live.indexOf(h)]))
   }
 
   /** Fetches the KMS-signed cleartexts of values the contract made publicly decryptable. */
   async decryptPublicly(handles: Hex[]) {
     const fhe = await this.fhe()
-    return retry(() => fhe.decryptPublicly(handles), 20, 3_000)
+    return retry(() => timed(fhe.decryptPublicly(handles), 45_000, 'Decryption'), 20, 3_000)
   }
 
   // ----------------------------------------------------------------------------- reads
@@ -475,10 +513,13 @@ export class TrivaultClient {
     return (await this.decryptPrivately(this.deployment.trivault, [score]))[0]
   }
 
-  /** Encrypts the tapped position and submits it. */
+  /** Submits the tapped position, encrypted ahead of time by `prepareAnswer`. */
   async submitAnswer(id: bigint, position: number) {
-    const enc = await this.encrypt(this.deployment.trivault, [{ type: 'euint8', value: BigInt(position) }])
-    return this.send([this.game('submitAnswer', [id, enc.handles[0], enc.inputProof])])
+    const batch = await this.prepareAnswer().catch(() => this.prepareAnswer())
+    this.prepared = undefined
+    const receipt = await this.send([this.game('submitAnswer', [id, batch.handles[batch.order.indexOf(position)], batch.inputProof])])
+    void this.warmUp() // next round's taps
+    return receipt
   }
 
   /** This wallet's confidential cUSDT balance. */

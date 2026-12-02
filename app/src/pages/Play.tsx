@@ -25,11 +25,10 @@ export default function Play() {
   const round = game?.round ?? 0
   const myPicks = picks.get(gameId)
 
-  // One private decryption gives the shuffle for the whole game. Also warms up encryption while in the lobby.
+  // One private decryption gives the shuffle for the whole game.
   useEffect(() => {
     if (!me || seed !== null) return
     let stop = false
-    void c.warmUp()
     c.mySeed(gameId).then(
       (s) => {
         if (stop) return
@@ -43,6 +42,12 @@ export default function Play() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!me, seed])
+
+  // Encrypt the four possible taps ahead of time, so answering is instant (also after a page reload).
+  useEffect(() => {
+    if (me) void c.warmUp()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!me])
 
   // The player's own score: decrypted privately whenever a round's results are in.
   useEffect(() => {
@@ -94,7 +99,7 @@ export default function Play() {
   async function tap(position: number) {
     if (!layout) return
     const option = layout[position]
-    const ok = await run('Encrypting your answer', async () => {
+    const ok = await run('Sending your sealed answer', async () => {
       await c.submitAnswer(gameId, position)
       picks.set(gameId, round, option)
       setSent(round)
