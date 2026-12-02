@@ -53,7 +53,7 @@ async function main() {
   const paymasterAddress = await paymaster.getAddress();
   console.log(`  TrivaultPaymaster: ${paymasterAddress}`);
 
-  const deposit = ethers.parseEther(process.env.PAYMASTER_DEPOSIT ?? (local ? "10" : "0.05"));
+  const deposit = ethers.parseEther(process.env.PAYMASTER_DEPOSIT ?? (local ? "10" : "0.1"));
   await (await paymaster.deposit({ value: deposit })).wait();
   console.log(`  paymaster deposit: ${ethers.formatEther(await paymaster.balance())} ETH`);
 

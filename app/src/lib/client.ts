@@ -69,6 +69,8 @@ export type ClientOptions = {
   fhe: FheFactory
 }
 
+const MIN_TIP = 10_000_000n // 0.01 gwei
+const MAX_TIP = 2_000_000_000n // 2 gwei
 const ZERO_HANDLE = ('0x' + '00'.repeat(32)) as Hex
 const ERROR_ABI = [...trivaultAbi, ...vaultAbi, ...cusdtAbi, ...paymasterAbi]
 
@@ -87,6 +89,8 @@ const FRIENDLY: Record<string, string> = {
   BadConfig: 'That game setup is not valid.',
   NotFundable: 'Prizes can only be locked while the game is in the lobby.',
   NotStalled: 'The host is still active.',
+  CostTooHigh: 'Network fees are unusually high right now. Try again in a minute.',
+  AA31: 'The game sponsor is out of test ETH, so transactions cannot be paid for right now.',
 }
 
 /** Turns a revert payload into something a player can read. */
@@ -160,6 +164,7 @@ export class TrivaultClient {
       client: this.publicClient,
       transport: http(options.bundlerUrl, { timeout: 60_000 }),
       pollingInterval: 1_500,
+      userOperation: { estimateFeesPerGas: () => this.fees() },
     }) as BundlerClient
   }
 
@@ -176,6 +181,19 @@ export class TrivaultClient {
       implementation: this.deployment.accountImplementation,
     }) as Promise<SmartAccount>
     return this.account
+  }
+
+  /**
+   * The fee a wallet offers. The sponsor pays it, so the tip is kept inside a narrow band instead of
+   * following whatever the node suggests: a spike would drain the sponsor or hit its per-operation cap.
+   */
+  private async fees() {
+    const [block, suggested] = await Promise.all([
+      this.publicClient.getBlock(),
+      this.publicClient.estimateMaxPriorityFeePerGas().catch(() => MIN_TIP),
+    ])
+    const tip = suggested < MIN_TIP ? MIN_TIP : suggested > MAX_TIP ? MAX_TIP : suggested
+    return { maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip, maxPriorityFeePerGas: tip }
   }
 
   /** Sends calls as one sponsored user operation and waits for it to be mined. */
