@@ -1,8 +1,8 @@
-import { type Hex, createWalletClient, http } from 'viem'
+import { type Hex, createWalletClient } from 'viem'
 import { ZamaSDK } from '@zama-fhe/sdk'
 import { sepolia as sepoliaFhe } from '@zama-fhe/sdk/chains'
 import { createConfig } from '@zama-fhe/sdk/viem'
-import { chainOf } from './chain'
+import { chainOf, firstRpc, rpcTransport } from './chain'
 import type { FheBackend, FheFactory } from './fhe'
 
 /**
@@ -14,8 +14,8 @@ import type { FheBackend, FheFactory } from './fhe'
  */
 export function zamaFhe(relayer: unknown, runtime?: Record<string, unknown>): FheFactory {
   return ({ chainId, rpcUrl, owner, publicClient }): FheBackend => {
-    const fheChain = { ...sepoliaFhe, network: rpcUrl }
-    const walletClient = createWalletClient({ account: owner, chain: chainOf(chainId), transport: http(rpcUrl) })
+    const fheChain = { ...sepoliaFhe, network: firstRpc(rpcUrl) }
+    const walletClient = createWalletClient({ account: owner, chain: chainOf(chainId), transport: rpcTransport(rpcUrl) })
     const sdk = new ZamaSDK(
       createConfig({
         chains: [fheChain],

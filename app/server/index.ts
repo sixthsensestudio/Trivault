@@ -2,7 +2,7 @@
  * Trivault server: serves the built app and runs the bundler that relays sponsored transactions.
  *
  *   RELAYER_PRIVATE_KEY  key that submits bundles (refunded by the EntryPoint from the paymaster deposit)
- *   RPC_URL              chain RPC (defaults to a public Sepolia endpoint)
+ *   RPC_URL              chain RPC, or several separated by commas (defaults to public Sepolia endpoints)
  *   CHAIN_ID             11155111 (default) or 31337
  *   PORT                 defaults to 8787
  */
@@ -10,12 +10,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import type { Hex } from 'viem'
-import { chainOf, deploymentOf } from '../src/lib/chain.ts'
+import { chainOf, defaultRpc, deploymentOf } from '../src/lib/chain.ts'
 import { createBundler } from './bundler.ts'
 
 const chainId = Number(process.env.CHAIN_ID ?? process.env.VITE_CHAIN_ID ?? 11155111)
 const chain = chainOf(chainId)
-const rpcUrl = process.env.RPC_URL ?? process.env.VITE_RPC_URL ?? chain.rpcUrls.default.http[0]
+const rpcUrl = process.env.RPC_URL || process.env.VITE_RPC_URL || defaultRpc(chainId)
 const relayerKey = process.env.RELAYER_PRIVATE_KEY as Hex | undefined
 const port = Number(process.env.PORT ?? 8787)
 

@@ -1,14 +1,13 @@
 import type { Hex } from 'viem'
 import { generatePrivateKey } from 'viem/accounts'
 import type { HostBank } from '../lib/bank'
-import { hasDeployment } from '../lib/chain'
+import { defaultRpc, hasDeployment } from '../lib/chain'
 import { TrivaultClient } from '../lib/client'
 import type { FheFactory } from '../lib/fhe'
 
 export const CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID ?? 11155111)
 export const IS_LOCAL = CHAIN_ID === 31337
-const RPC_URL: string =
-  import.meta.env.VITE_RPC_URL ?? (IS_LOCAL ? 'http://127.0.0.1:8545' : 'https://ethereum-sepolia-rpc.publicnode.com')
+const RPC_URL: string = import.meta.env.VITE_RPC_URL || defaultRpc(CHAIN_ID)
 const BUNDLER_URL: string = import.meta.env.VITE_BUNDLER_URL ?? `${location.origin}/api/bundler`
 
 /** Seconds kept clear before a round's deadline so an answer still lands in a block in time. */

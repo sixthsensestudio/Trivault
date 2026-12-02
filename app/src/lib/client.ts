@@ -12,7 +12,7 @@ import {
 import { type BundlerClient, type SmartAccount, createBundlerClient, toSimple7702SmartAccount } from 'viem/account-abstraction'
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
 import { type HostBank, type Question, commitOf, encodeContent, randomSecret, saltOf } from './bank'
-import { type Deployment, chainOf, deploymentOf } from './chain'
+import { type Deployment, chainOf, deploymentOf, rpcTransport } from './chain'
 import type { FheBackend, FheFactory, FheValue } from './fhe'
 import { cusdtAbi, paymasterAbi, trivaultAbi, usdtAbi, vaultAbi } from './generated'
 
@@ -70,7 +70,7 @@ export type ClientOptions = {
 }
 
 const MIN_TIP = 10_000_000n // 0.01 gwei
-const MAX_TIP = 2_000_000_000n // 2 gwei
+const MAX_TIP = 200_000_000n // 0.2 gwei
 const ZERO_HANDLE = ('0x' + '00'.repeat(32)) as Hex
 const ERROR_ABI = [...trivaultAbi, ...vaultAbi, ...cusdtAbi, ...paymasterAbi]
 
@@ -159,7 +159,7 @@ export class TrivaultClient {
     this.deployment = deploymentOf(options.chainId)
     this.owner = privateKeyToAccount(options.privateKey)
     const chain = chainOf(options.chainId)
-    this.publicClient = createPublicClient({ chain, transport: http(options.rpcUrl), pollingInterval: 2_000 }) as PublicClient
+    this.publicClient = createPublicClient({ chain, transport: rpcTransport(options.rpcUrl), pollingInterval: 2_000 }) as PublicClient
     this.bundler = createBundlerClient({
       client: this.publicClient,
       transport: http(options.bundlerUrl, { timeout: 60_000 }),
@@ -223,11 +223,34 @@ export class TrivaultClient {
         failure.revertData = receipt.reason
         throw failure
       }
+      await this.caughtUp(receipt.receipt.blockNumber)
       return receipt
     }
     const result = this.queue.then(run, run)
     this.queue = result.catch(() => undefined)
     return result
+  }
+
+  /**
+   * Public RPCs are load-balanced, and a node can lag a block behind the one that confirmed a transaction.
+   * Waits until this client's RPC has reached that block, so the next read sees what was just written.
+   */
+  private async caughtUp(block: bigint) {
+    for (let i = 0, seen = 0; i < 20 && seen < 2; i++) {
+      const head = await this.publicClient.getBlockNumber({ cacheTime: 0 }).catch(() => 0n)
+      seen = head >= block ? seen + 1 : 0
+      if (seen < 2) await new Promise((r) => setTimeout(r, 700))
+    }
+  }
+
+  /** Re-reads until the value another transaction just wrote shows up (see `caughtUp`). */
+  private async awaited<T>(read: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
+    let value = await read()
+    for (let i = 0; i < 10 && !ready(value); i++) {
+      await new Promise((r) => setTimeout(r, 2_000))
+      value = await read()
+    }
+    return value
   }
 
   private game(functionName: string, args: readonly unknown[]): Call {
@@ -396,7 +419,10 @@ export class TrivaultClient {
 
   /** Decrypts the on-chain draw, works out which question it picked, and opens the round with it. */
   async openRound(id: bigint, bank: HostBank) {
-    const [game, unused] = await Promise.all([this.getGame(id), this.read<readonly number[]>('unusedQuestions', [id])])
+    const [game, unused] = await this.awaited(
+      () => Promise.all([this.getGame(id), this.read<readonly number[]>('unusedQuestions', [id])]),
+      ([g]) => g.phase === Phase.Ready && g.draw !== ZERO_HANDLE,
+    )
     const draw = await this.decryptPublicly([game.draw])
     const question = unused[Number(draw.values[0] % BigInt(unused.length))]
     const q = bank.questions[question]
@@ -423,7 +449,7 @@ export class TrivaultClient {
 
   /** Posts the KMS-signed results of a closed round. Anyone may: the contract checks the proof. */
   async publishResults(id: bigint) {
-    const handles = [...(await this.read<readonly Hex[]>('pendingReveal', [id]))]
+    const handles = [...(await this.awaited(() => this.read<readonly Hex[]>('pendingReveal', [id]), (h) => h.length > 0))]
     const res = await this.decryptPublicly(handles)
     return this.send([this.game('publishResults', [id, res.cleartexts, res.proof])])
   }
@@ -440,7 +466,7 @@ export class TrivaultClient {
 
   /** The player's private shuffle seed. One decryption covers the whole game. */
   async mySeed(id: bigint): Promise<bigint> {
-    const { seed } = await this.playerState(id)
+    const { seed } = await this.awaited(() => this.playerState(id), (p) => p.seed !== ZERO_HANDLE)
     return (await this.decryptPrivately(this.deployment.trivault, [seed]))[0]
   }
 
