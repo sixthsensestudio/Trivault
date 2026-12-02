@@ -135,7 +135,12 @@ profile has its own wallet, and a host cannot join their own game.
 cd hardhat && npm test                      # contracts: 29 tests on the FHEVM mock
 cd app && CHAIN_ID=31337 npm run e2e        # a full game through wallets, bundler, paymaster and vault
 cd app && APP_URL=http://localhost:5173 npm run ui-check   # a full game through the UI (headless browser)
+cd app && PLAYERS=12 npm run fork-check     # a full game on a local fork of Sepolia (see the script header)
 ```
+
+`fork-check` is a dress rehearsal that costs no test ETH. It plays a game against a fork of Sepolia, so Zama's
+real ACL, executor and input verifier, the real cUSDT, the real EntryPoint and real relayer input proofs are all
+in play. Only decryption is faked, because a fork's ciphertexts never reach Zama's coprocessor.
 
 The contract tests cover both leaderboard modes, both tie rules, forged draws and results, the vault
 (deposits, refunds, split payouts), ending early, the paymaster policy, and a 40-player game checked against
@@ -143,8 +148,10 @@ Sepolia's per-transaction gas cap.
 
 ## Deploy to Sepolia
 
-1. Put a funded key in `hardhat/.env` (`DEPLOYER_PRIVATE_KEY`). About 0.2 Sepolia ETH covers deployment,
-   the paymaster deposit and the relayer float.
+1. Put a funded key in `hardhat/.env` (`DEPLOYER_PRIVATE_KEY`). About 0.3 Sepolia ETH covers deployment,
+   the paymaster deposit (0.1 ETH by default, `PAYMASTER_DEPOSIT` to change it) and the relayer float.
+   A 12-player, 2-round game uses about 27M gas in total. Wallets offer a tip between 0.01 and 2 gwei, so
+   that game costs the sponsor between 0.0003 and 0.054 ETH depending on how busy Sepolia is.
 2. `cd hardhat && npm run deploy:sepolia`. This deploys the contracts, deposits ETH for the paymaster, and
    writes the addresses to `app/src/lib/generated.ts`.
 3. Put a relayer key in `app/.env` (`RELAYER_PRIVATE_KEY`; it can be the same key).

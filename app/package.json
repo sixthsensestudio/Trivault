@@ -10,6 +10,7 @@
     "start": "tsx --env-file-if-exists=.env server/index.ts",
     "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts",
     "ui-check": "tsx scripts/ui-check.ts",
+    "fork-check": "tsx scripts/fork-check.ts",
     "lint": "oxlint"
   },
   "dependencies": {
