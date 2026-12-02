@@ -38,11 +38,14 @@ async function main() {
     throw new Error(`Unsupported chain ${chainId}`);
   }
 
-  const startBlock = await ethers.provider.getBlockNumber();
-  const trivault = await (await ethers.getContractFactory("Trivault")).deploy(cusdt);
-  await trivault.waitForDeployment();
+  // TRIVAULT_ADDRESS (with START_BLOCK) resumes a deployment that stopped after the game contract went out.
+  const factory = await ethers.getContractFactory("Trivault");
+  const existing = process.env.TRIVAULT_ADDRESS;
+  const startBlock = existing ? Number(process.env.START_BLOCK ?? 0) : await ethers.provider.getBlockNumber();
+  const trivault = existing ? factory.attach(existing) : await factory.deploy(cusdt);
+  if (!existing) await trivault.waitForDeployment();
   const trivaultAddress = await trivault.getAddress();
-  const vaultAddress = await trivault.vault();
+  const vaultAddress: string = await retry(() => trivault.getFunction("vault")());
   console.log(`  Trivault:          ${trivaultAddress}`);
   console.log(`  TrivaultVault:     ${vaultAddress}`);
 
@@ -55,7 +58,7 @@ async function main() {
 
   const deposit = ethers.parseEther(process.env.PAYMASTER_DEPOSIT ?? (local ? "10" : "0.1"));
   await (await paymaster.deposit({ value: deposit })).wait();
-  console.log(`  paymaster deposit: ${ethers.formatEther(await paymaster.balance())} ETH`);
+  console.log(`  paymaster deposit: ${ethers.formatEther(await retry(() => paymaster.balance()))} ETH`);
 
   const deployment = {
     chainId,
@@ -70,6 +73,18 @@ async function main() {
   };
   writeGenerated(deployment);
   console.log("Done. Wrote app/src/lib/generated.ts");
+}
+
+/** Public RPCs are load-balanced: a read right after a write can land on a node that has not seen it yet. */
+async function retry<T>(read: () => Promise<T>, attempts = 8): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await read();
+    } catch (e) {
+      if (i >= attempts) throw e;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
 }
 
 type Deployment = Record<string, string | number>;
