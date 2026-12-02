@@ -1,0 +1,43 @@
+{
+  "name": "trivault-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "server": "tsx --env-file-if-exists=.env server/index.ts",
+    "build": "tsc -b && vite build",
+    "start": "tsx --env-file-if-exists=.env server/index.ts",
+    "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts",
+    "ui-check": "tsx scripts/ui-check.ts",
+    "lint": "oxlint"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/figtree": "^5.3.0",
+    "@zama-fhe/sdk": "^3.9.0",
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "viem": "^2.58.8",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@fhevm/mock-utils": "^0.4.2",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@zama-fhe/relayer-sdk": "^0.4.1",
+    "ethers": "^6.17.0",
+    "oxlint": "^1.94.0",
+    "playwright": "^1.65.2",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
