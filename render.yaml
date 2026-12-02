@@ -1,0 +1,20 @@
+# One web service: serves the built app and runs the bundler.
+services:
+  - type: web
+    name: trivault
+    runtime: node
+    rootDir: app
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: CHAIN_ID
+        value: "11155111"
+      - key: VITE_CHAIN_ID
+        value: "11155111"
+      - key: RELAYER_PRIVATE_KEY
+        sync: false
+      - key: RPC_URL
+        sync: false

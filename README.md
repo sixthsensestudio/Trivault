@@ -1,0 +1,174 @@
+# Trivault
+
+Live trivia on Sepolia where the answers are sealed and the prize sits in a vault.
+
+A host writes the questions, loads the correct answers encrypted with FHEVM, and locks a prize pool in an
+escrow contract as an ERC-7984 confidential token. Players join with a six-digit PIN. Nobody installs a
+wallet or pays gas: each device gets an embedded wallet and a paymaster covers every transaction. Answers
+are submitted encrypted, scored on-chain against the encrypted key, and when the game ends the vault pays
+the winners.
+
+Built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming).
+
+> **Disclaimer.** Trivault is an experimental hackathon project running on the Sepolia test network. It has
+> not been audited. Prizes are testnet tokens with no monetary value, and nothing here is gambling, a
+> financial product or financial advice. Your wallet key is stored in this browser only: clearing site data
+> deletes it. Use at your own risk.
+
+The same disclaimer is shown at the bottom of every screen of the app (`app/src/app/disclaimer.ts`).
+
+## How a game goes
+
+1. **Host sets up.** Questions, number of rounds, time per question, and two rules:
+   - leaderboard: shown after every round, or sealed until the final podium;
+   - ties: tied players split the prize, or the fastest answers win.
+   The correct answers are encrypted in the browser. Question texts are only committed to (hashed), so the
+   bank cannot be read from the chain ahead of time.
+2. **Host locks a prize.** Test cUSDT is transferred to the vault with `confidentialTransferAndCall`. The
+   amount is encrypted; the host can choose to disclose it to players.
+3. **Players join with the PIN.** Joining draws each player a private random seed on-chain.
+4. **Each round:**
+   - the contract draws the next question with `FHE.randEuint16()`; the draw is publicly decrypted and the
+     contract verifies the KMS proof before accepting it, so neither host nor players can pick or predict
+     the question;
+   - every player sees the four options in an order derived from their private seed, so "the second one"
+     means nothing to anyone else;
+   - a player taps a position; the app encrypts it; the contract undoes that player's shuffle under
+     encryption, compares with the encrypted key, and adds the points to the player's encrypted score;
+   - when the round closes, the correct answer is revealed (with a proof). Standings are revealed too if
+     the host chose a round-by-round leaderboard. Otherwise they stay sealed.
+5. **Players can decrypt their own score at any time.** Nobody else can.
+6. **The end.** The final scores are decrypted with a proof, the contract ranks the players, and in that
+   same transaction the vault pays the winners' wallets. Each winner decrypts their own prize.
+
+## What stays encrypted
+
+| Data | Who can read it |
+| --- | --- |
+| Answer key | Nobody. After a round closes, only that question's answer is revealed. |
+| A player's answers | Nobody, ever. Not the host, not other players. |
+| A player's score | That player, at any time. Everyone only when the leaderboard rule (or the end of the game) reveals it. |
+| A player's option order | That player only. |
+| Prize pool | The host. Everyone, if the host discloses it. |
+| Prize paid to a winner | That winner. |
+
+If this state were public the game would not work: the first player to answer would hand the answer to
+everyone else, and a sealed leaderboard would be impossible.
+
+What is public: who joined, who has answered (not what), when they answered (used for the fastest-answers
+tie rule), and question texts once drawn.
+
+## Fairness
+
+- **Question order** comes from on-chain encrypted randomness. The draw is revealed through a public
+  decryption whose KMS signatures are checked by the contract (`FHE.checkSignatures`), then mapped onto the
+  questions not yet asked.
+- **Question texts** are bound by commitments made when the game is created. The host cannot swap a
+  question after seeing the draw: `openRound` rejects content that does not match the commitment.
+- **The answer key** is fixed, encrypted, at creation.
+- **Results** (answers and scores) only enter the contract with a KMS proof, and anyone may submit them.
+  The host cannot withhold or alter an outcome.
+- **The prize** is escrowed before the game starts and only the game contract can release it. If the host
+  walks away mid-game, anyone can end the game after 15 minutes and the vault settles on the scores so far.
+
+## Architecture
+
+```
+hardhat/                    contracts, tests, deploy script
+  contracts/Trivault.sol         game logic: rounds, encrypted scoring, reveals, ranking
+  contracts/TrivaultVault.sol    ERC-7984 escrow: encrypted pool, homomorphic prize shares
+  contracts/TrivaultPaymaster.sol  ERC-4337 paymaster with an on-chain sponsorship policy
+app/                        web app and server
+  src/lib/                   framework-free client: wallet, sponsored sends, FHE, game actions
+  src/pages/                 React screens: join, host setup, host control room, player
+  server/bundler.ts          minimal ERC-4337 bundler (EntryPoint v0.8)
+  scripts/e2e.ts             plays a whole game headlessly through the client
+  scripts/ui-check.ts        plays a whole game through the UI in a headless browser
+```
+
+### Embedded wallets and gas
+
+- The wallet is a key generated on the device on first visit.
+- [EIP-7702](https://eips.ethereum.org/EIPS/eip-7702) delegates that address to the canonical
+  `Simple7702Account`, turning it into a smart account **without changing its address**. This matters for
+  FHE: the ACL grants and the decryption permits are tied to an address that can still sign with a plain
+  key, and encrypted inputs stay bound to the real sender (a shared forwarder would let players replay each
+  other's ciphertexts).
+- Every action is an ERC-4337 user operation. `TrivaultPaymaster` sponsors it if every call targets the
+  Trivault contracts or the prize token, with no ETH value attached.
+- `app/server/bundler.ts` relays the operations. It implements the standard bundler JSON-RPC methods, so
+  the app can be pointed at any EntryPoint v0.8 bundler by setting `VITE_BUNDLER_URL`.
+
+### FHE
+
+- Contracts use `@fhevm/solidity` and OpenZeppelin Confidential Contracts (ERC-7984).
+- The app uses the Zama SDK (`@zama-fhe/sdk`) for encryption, private decryption and public decryption.
+  Because the wallet is a local key, the decryption permit is signed silently.
+- The prize token on Sepolia is `cUSDTMock` from the Zama confidential token registry
+  (`0x4E7B06D78965594eB5EF5414c357ca21E1554491`); the app mints and wraps test USDT for the host.
+
+## Run it locally
+
+Needs Node 22 or newer. Four terminals:
+
+```bash
+# 1. local chain with a mock FHEVM
+cd hardhat && npm install && npx hardhat node
+
+# 2. deploy (also installs the ERC-4337 contracts and mock tokens locally)
+cd hardhat && npm run deploy:localhost
+
+# 3. server: bundler + local FHE helper (any funded local key works as relayer)
+cd app && npm install
+CHAIN_ID=31337 RELAYER_PRIVATE_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d npm run server
+
+# 4. app
+cd app && VITE_CHAIN_ID=31337 npm run dev
+```
+
+Open http://localhost:5173. Host in one browser profile and join from another (or a private window): each
+profile has its own wallet, and a host cannot join their own game.
+
+## Tests
+
+```bash
+cd hardhat && npm test                      # contracts: 29 tests on the FHEVM mock
+cd app && CHAIN_ID=31337 npm run e2e        # a full game through wallets, bundler, paymaster and vault
+cd app && APP_URL=http://localhost:5173 npm run ui-check   # a full game through the UI (headless browser)
+```
+
+The contract tests cover both leaderboard modes, both tie rules, forged draws and results, the vault
+(deposits, refunds, split payouts), ending early, the paymaster policy, and a 40-player game checked against
+Sepolia's per-transaction gas cap.
+
+## Deploy to Sepolia
+
+1. Put a funded key in `hardhat/.env` (`DEPLOYER_PRIVATE_KEY`). About 0.2 Sepolia ETH covers deployment,
+   the paymaster deposit and the relayer float.
+2. `cd hardhat && npm run deploy:sepolia`. This deploys the contracts, deposits ETH for the paymaster, and
+   writes the addresses to `app/src/lib/generated.ts`.
+3. Put a relayer key in `app/.env` (`RELAYER_PRIVATE_KEY`; it can be the same key).
+4. `cd app && npm run build && npm start`, or deploy the repo to Render with the included `render.yaml` and
+   set `RELAYER_PRIVATE_KEY` there.
+5. Check `GET /api/health` for the relayer balance and paymaster deposit.
+
+To verify the deployment end to end: `cd app && CHAIN_ID=11155111 npm run e2e` while the server is running.
+
+## Limits worth knowing
+
+- **Speed.** Sepolia produces a block every 12 seconds and decryptions take a few seconds, so a round takes
+  about a minute and a half. The app stops accepting answers 20 seconds before the on-chain deadline so
+  they still land in time.
+- **Shuffle.** Each player gets one of 8 layouts per round (rotation and mirroring of the four options),
+  chosen by 3 bits of their private seed. That is enough to make positions meaningless between players,
+  while keeping the encrypted un-shuffle to a handful of cheap operations.
+- **Capacity.** Up to 40 players, 40 bank questions and 20 rounds per game.
+- **The host knows the answers.** The contract keeps the host from joining with the hosting wallet, but a
+  host could play from another device. The host is the one funding the prize.
+- **Question bank storage.** The texts and the commitment secret live in the host's browser. Hosting must
+  continue from the same browser profile.
+- **Wallet keys** are kept in browser storage, which suits a testnet game and nothing more.
+
+## Licence
+
+Contracts are based on Zama's FHEVM Hardhat template, BSD-3-Clause-Clear (see `hardhat/LICENSE`).
