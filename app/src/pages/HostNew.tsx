@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { client, hostBank, myGames } from '../app/session'
+import { ROUND_GRACE, client, hostBank, myGames } from '../app/session'
 import { Busy, ErrorNote } from '../app/ui'
 import { useAction } from '../app/useGame'
 import { type Question, SAMPLE_BANK, validateQuestion } from '../lib/bank'
@@ -21,7 +21,7 @@ export default function HostNew() {
   const [name, setName] = useState('Friday quiz')
   const [questions, setQuestions] = useState<Question[]>(() => SAMPLE_BANK.slice(0, 8).map((q) => ({ ...q, options: [...q.options] })))
   const [rounds, setRounds] = useState(5)
-  const [seconds, setSeconds] = useState(60)
+  const [seconds, setSeconds] = useState(20)
   const [leaderboard, setLeaderboard] = useState<number>(Leaderboard.EveryRound)
   const [tieBreak, setTieBreak] = useState<number>(TieBreak.SplitPrize)
   const [split, setSplit] = useState(2)
@@ -52,7 +52,7 @@ export default function HostNew() {
     const ok = await run('Sealing the answer key', async () => {
       const c = client()
       const { gameId, pin, bank: sealed } = await c.createGame(
-        { name: name.trim() || 'Trivault quiz', rounds, roundDuration: seconds, leaderboard, tieBreak, prizeBps: SPLITS[split].bps },
+        { name: name.trim() || 'Trivault quiz', rounds, roundDuration: Math.max(20, seconds + ROUND_GRACE), leaderboard, tieBreak, prizeBps: SPLITS[split].bps },
         bank,
       )
       hostBank.set(gameId, sealed)
@@ -128,8 +128,8 @@ export default function HostNew() {
               <input className="input" type="number" min={1} max={Math.min(20, questions.length)} value={rounds} onChange={(e) => setRounds(Number(e.target.value))} />
             </label>
             <label className="field" style={{ flex: 1, minWidth: 140 }}>
-              Seconds per question
-              <input className="input" type="number" min={20} max={600} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />
+              Seconds to answer
+              <input className="input" type="number" min={10} max={120} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />
             </label>
           </div>
 

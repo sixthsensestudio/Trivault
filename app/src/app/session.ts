@@ -12,6 +12,14 @@ const BUNDLER_URL: string = import.meta.env.VITE_BUNDLER_URL ?? `${location.orig
 
 /** Seconds kept clear before a round's deadline so an answer still lands in a block in time. */
 export const ANSWER_MARGIN = IS_LOCAL ? 1 : 20
+/**
+ * Seconds added on-chain to the host's thinking time. A round's clock starts when the question is
+ * opened, but players only see it once that block has reached them, and their answer needs a block to
+ * land. The grace covers both, so the number the host types is all thinking time.
+ */
+export const ROUND_GRACE = IS_LOCAL ? 4 : 40
+/** Seconds players get to think, given a round's on-chain duration. */
+export const thinkingTime = (roundDuration: number) => Math.max(5, roundDuration - ROUND_GRACE)
 export const POLL_MS = IS_LOCAL ? 1500 : 4000
 export const DEPLOYED = hasDeployment(CHAIN_ID)
 
