@@ -17,13 +17,14 @@ import {
   type StateOverride,
   type TransactionReceipt,
   BaseError,
+  HttpRequestError,
+  TimeoutError,
   concat,
   createPublicClient,
   createWalletClient,
   decodeErrorResult,
   encodeFunctionData,
   hexToBigInt,
-  http,
   numberToHex,
   parseEventLogs,
   size,
@@ -35,6 +36,7 @@ import {
   toPackedUserOperation,
 } from 'viem/account-abstraction'
 import { privateKeyToAccount } from 'viem/accounts'
+import { rpcTransport } from '../src/lib/chain.ts'
 
 type Op = UserOperation<'0.8'>
 
@@ -65,6 +67,7 @@ class RpcError extends Error {
 }
 
 const MAX_BUNDLE_GAS = 14_000_000n // stay under the 16.7M per-transaction cap (EIP-7825)
+const TX_GAS_CAP = 16_500_000n
 const VERIFICATION_GAS = 150_000n
 const DELEGATION_PREFIX = '0xef0100'
 
@@ -102,6 +105,23 @@ function parseOp(raw: Record<string, unknown>): Op {
 }
 
 /** Extracts a readable reason (and raw revert data) from a failed simulation. */
+/** The chain of causes behind a viem error, for the server log. */
+function describe(error: unknown): string {
+  if (!(error instanceof BaseError)) return ''
+  const parts: string[] = []
+  error.walk((e) => {
+    const x = e as { name?: string; status?: number; details?: string; body?: unknown }
+    parts.push(`${x.name ?? 'Error'}${x.status ? ` ${x.status}` : ''}${x.details ? `: ${x.details.slice(0, 300)}` : ''}`)
+    return false
+  })
+  return ` [${parts.join(' <- ')}]`
+}
+
+function isTransportError(error: unknown): boolean {
+  if (!(error instanceof BaseError)) return false
+  return !!error.walk((e) => e instanceof HttpRequestError || e instanceof TimeoutError)
+}
+
 function failure(error: unknown): { message: string; data?: Hex } {
   let data: Hex | undefined
   if (error instanceof BaseError) {
@@ -136,7 +156,7 @@ export function createBundler(options: BundlerOptions) {
   const batchWindowMs = options.batchWindowMs ?? 400
   const relayer = privateKeyToAccount(options.relayerKey)
   // Simulating a bundle of FHE calls can take a node well past viem's default 10 seconds.
-  const transport = http(options.rpcUrl, { timeout: 45_000 })
+  const transport = rpcTransport(options.rpcUrl)
   const publicClient = createPublicClient({ chain, transport }) as PublicClient
   const walletClient = createWalletClient({ account: relayer, chain, transport })
 
@@ -171,22 +191,43 @@ export function createBundler(options: BundlerOptions) {
       args: [ops.map((op) => toPackedUserOperation(op)), relayer.address],
     })
 
+  /**
+   * Gas a bundle must carry for one operation. The EntryPoint runs the call two frames deep and refuses
+   * to start it ("AA95 out of gas") unless the full call gas limit is still available there, so the limit
+   * is scaled by (64/63)^2 on top of the verification and overhead gas.
+   */
   const gasOf = (op: Op) =>
-    op.callGasLimit +
+    ((op.callGasLimit + (op.paymasterPostOpGasLimit ?? 0n) + 10_000n) * 4096n) / 3969n +
     op.verificationGasLimit +
     op.preVerificationGas +
-    (op.paymasterVerificationGasLimit ?? 0n) +
-    (op.paymasterPostOpGasLimit ?? 0n)
+    (op.paymasterVerificationGasLimit ?? 0n)
 
+  /** Gas limit of the transaction that carries these operations. */
+  const bundleGas = (ops: Op[]) => {
+    const gas = ops.reduce((sum, op) => sum + gasOf(op), 0n) + 150_000n + BigInt(ops.filter((op) => op.authorization).length) * 30_000n
+    return gas > TX_GAS_CAP ? TX_GAS_CAP : gas
+  }
+
+  /** Dry-runs the bundle exactly as it will be sent, gas limit included. */
   async function simulate(ops: Op[]) {
     const { stateOverride } = await overridesFor(ops)
-    await publicClient.call({
-      account: relayer.address,
-      to: entryPoint,
-      data: handleOps(ops),
-      gas: 16_000_000n,
-      stateOverride: stateOverride.length ? stateOverride : undefined,
-    })
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await publicClient.call({
+          account: relayer.address,
+          to: entryPoint,
+          data: handleOps(ops),
+          gas: bundleGas(ops),
+          stateOverride: stateOverride.length ? stateOverride : undefined,
+        })
+        return
+      } catch (error) {
+        // A node hiccup (rate limit, timeout) says nothing about the operation: only a revert rejects it.
+        if (attempt >= 4 || !isTransportError(error)) throw error
+        log(`node error while simulating, retrying: ${(error as BaseError).shortMessage ?? error}`)
+        await new Promise((r) => setTimeout(r, 1_500 * attempt))
+      }
+    }
   }
 
   /** Finds a workable gas limit with eth_call, for nodes whose eth_estimateGas takes no state override. */
@@ -231,7 +272,7 @@ export function createBundler(options: BundlerOptions) {
       throw new RpcError(-32521, `execution reverted: ${message}`, data)
     }
     // FHE calls forward most of their gas to the coprocessor contracts; keep generous headroom.
-    const callGasLimit = (gas * 14n) / 10n + 60_000n
+    const callGasLimit = (gas * 12n) / 10n + 60_000n
     const calldataGas = BigInt(size(op.callData)) * 16n
     return {
       preVerificationGas: numberToHex(60_000n + calldataGas + (op.authorization ? 30_000n : 0n)),
@@ -257,6 +298,7 @@ export function createBundler(options: BundlerOptions) {
       await simulate([op])
     } catch (error) {
       const { message, data } = failure(error)
+      log(`rejected operation from ${op.sender}: ${message}${describe(error)}`)
       throw new RpcError(-32500, message, data)
     }
 
@@ -392,7 +434,6 @@ export function createBundler(options: BundlerOptions) {
 
       const ops = batch.map((p) => p.op)
       const { auths } = await overridesFor(ops)
-      const gas = ops.reduce((sum, op) => sum + gasOf(op), 0n) + 150_000n + BigInt(auths.length) * 30_000n
       const maxFeePerGas = ops.reduce((min, op) => (op.maxFeePerGas < min ? op.maxFeePerGas : min), ops[0].maxFeePerGas)
       const tip = ops.reduce(
         (min, op) => (op.maxPriorityFeePerGas < min ? op.maxPriorityFeePerGas : min),
@@ -404,15 +445,20 @@ export function createBundler(options: BundlerOptions) {
         const txHash = await walletClient.sendTransaction({
           to: entryPoint,
           data: handleOps(ops),
-          gas: gas > 16_500_000n ? 16_500_000n : gas,
+          gas: bundleGas(ops),
           maxFeePerGas,
           maxPriorityFeePerGas: tip > maxFeePerGas ? maxFeePerGas : tip,
           ...(auths.length ? { authorizationList: auths } : {}),
         })
         log(`bundle ${txHash}: ${ops.length} operation(s)`)
         const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 180_000 })
-        for (const p of batch) done.set(p.hash, { hash: p.hash, op: p.op, receipt })
-        if (receipt.status !== 'success') log(`bundle ${txHash} reverted`)
+        if (receipt.status === 'success') {
+          for (const p of batch) done.set(p.hash, { hash: p.hash, op: p.op, receipt })
+        } else {
+          // A reverted bundle includes nothing. Tell the wallets now instead of letting them wait.
+          for (const p of batch) failed.set(p.hash, 'the bundle reverted on-chain, try again')
+          log(`bundle ${txHash} reverted`)
+        }
       } catch (error) {
         const { message } = failure(error)
         for (const p of batch) failed.set(p.hash, message)
