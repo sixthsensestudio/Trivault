@@ -379,6 +379,11 @@ describe("Trivault", function () {
       await playRound(gameId, bank, [], signers, signers.map(() => true));
       await publish(env, gameId, outsider);
       expect((await env.game.getGame(gameId)).settled).to.eq(false);
+      // Too little gas for a payout must revert, not succeed while paying nobody.
+      await expect(env.game.connect(outsider).processPayouts(gameId, { gasLimit: 400_000 })).to.be.revertedWithCustomError(
+        env.game,
+        "InsufficientGas",
+      );
       await (await env.game.connect(outsider).processPayouts(gameId)).wait();
       expect((await env.game.getGame(gameId)).settled).to.eq(true);
       for (const p of signers) expect(await balanceOf(env, p)).to.eq(10n * USDT);

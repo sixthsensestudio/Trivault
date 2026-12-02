@@ -153,6 +153,8 @@ contract Trivault is ZamaEthereumConfig, ITrivaultFunding {
     uint256 public constant OPTIONS = 4;
     uint16 public constant POINTS = 100;
     uint256 public constant MAX_PAYOUTS_PER_TX = 5;
+    /// @notice Gas that must be available before each vault call. A payout uses about half of this on Sepolia.
+    uint256 public constant PAYOUT_GAS = 1_000_000;
     /// @notice After this long without progress anyone may end a game the host walked away from.
     uint256 public constant STALL_TIMEOUT = 15 minutes;
 
@@ -649,32 +651,31 @@ contract Trivault is ZamaEthereumConfig, ITrivaultFunding {
         uint256 paid;
         while (g.payoutCursor < g.winners.length && paid < MAX_PAYOUTS_PER_TX) {
             Winner storage w = g.winners[g.payoutCursor];
-            uint256 gasBefore = gasleft();
+            _requirePayoutGas();
             try vault.payShare(gameId, w.player, w.numerator, w.denominator) returns (bytes32 amount) {
                 w.prize = amount;
                 g.payoutCursor += 1;
                 paid += 1;
                 emit PrizePaid(gameId, w.player, w.place, amount);
             } catch {
-                _requireNotOutOfGas(gasBefore);
                 return;
             }
         }
         if (g.payoutCursor == g.winners.length) {
-            uint256 gasBefore = gasleft();
+            _requirePayoutGas();
             try vault.refundRemainder(gameId, g.host) {
                 g.settled = true;
             } catch {
-                _requireNotOutOfGas(gasBefore);
                 return;
             }
         }
     }
 
-    /// @dev A vault call that ran out of gas leaves at most 1/64 of the gas behind. Reverting in that case
-    ///      (instead of swallowing it) keeps gas estimation honest, so payouts are never skipped by a
-    ///      transaction that was simply sent with too little gas.
-    function _requireNotOutOfGas(uint256 gasBefore) private view {
-        require(gasleft() > gasBefore / 32, InsufficientGas());
+    /// @dev Vault calls are wrapped in try/catch so a failing token can never block a game. That also means a
+    ///      call that merely ran out of gas would be swallowed, and gas estimation would then settle on an
+    ///      amount that skips payouts. Requiring a full payout's worth of gas before each call rules that out:
+    ///      an under-funded transaction reverts instead.
+    function _requirePayoutGas() private view {
+        require(gasleft() > PAYOUT_GAS, InsufficientGas());
     }
 }
