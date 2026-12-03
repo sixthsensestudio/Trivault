@@ -49,6 +49,13 @@ function walletKey(): Hex {
   return k
 }
 
+export const wallet = {
+  /** The private key of this device's wallet. Shown only when the player asks to back it up. */
+  key: () => walletKey(),
+  /** Replaces this device's wallet. The app must reload afterwards. */
+  replace: (k: Hex) => store.set('wallet', k),
+}
+
 const fhe: FheFactory = async (context) => {
   if (IS_LOCAL) return (await import('../lib/fhe-dev')).devFhe(context)
   const [{ zamaFhe }, { web }] = await Promise.all([import('../lib/fhe-zama'), import('@zama-fhe/sdk/web')])

@@ -422,6 +422,11 @@ export default function Play() {
                 <Board game={game} players={players} me={c.address} myScore={score} />
               </div>
             )}
+            {podiumStep >= 3 && onPodium && prize !== null && (
+              <Link className="btn" to="/wallet">
+                Open your wallet
+              </Link>
+            )}
             <Link className="btn plain" to="/">
               Play another game
             </Link>

@@ -6,6 +6,7 @@ import Home from './pages/Home'
 import Host from './pages/Host'
 import HostNew from './pages/HostNew'
 import Play from './pages/Play'
+import Wallet from './pages/Wallet'
 
 export default function App() {
   return (
@@ -18,11 +19,11 @@ export default function App() {
         <div className="topbar-right">
           <SoundToggle />
           {DEPLOYED && (
-            <span className="wallet" title={client().address}>
+            <Link to="/wallet" className="wallet" title="Open your wallet: balance, send, back up">
               Your wallet {client().address.slice(0, 6)}…{client().address.slice(-4)}
               <br />
               Gas is on us
-            </span>
+            </Link>
           )}
         </div>
       </header>
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/host/new" element={<HostNew />} />
           <Route path="/host/:id" element={<Host />} />
           <Route path="/play/:id" element={<Play />} />
+          <Route path="/wallet" element={<Wallet />} />
           <Route path="*" element={<Home />} />
         </Routes>
       ) : (

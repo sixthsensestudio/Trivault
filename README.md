@@ -105,6 +105,8 @@ app/                        web app and server
 ### Embedded wallets and gas
 
 - The wallet is a key generated on the device on first visit.
+- The wallet page (the address in the top bar) shows the cUSDT balance, decrypted for its owner only, sends
+  cUSDT as a confidential transfer, and backs up or imports the key. `scripts/wallet-check.ts` exercises it.
 - [EIP-7702](https://eips.ethereum.org/EIPS/eip-7702) delegates that address to the canonical
   `Simple7702Account`, turning it into a smart account **without changing its address**. This matters for
   FHE: the ACL grants and the decryption permits are tied to an address that can still sign with a plain

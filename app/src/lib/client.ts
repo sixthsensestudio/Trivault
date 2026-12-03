@@ -533,6 +533,18 @@ export class TrivaultClient {
     return (await this.decryptPrivately(this.deployment.cusdt, [handle as Hex]))[0]
   }
 
+  /**
+   * Sends cUSDT to another address as a confidential transfer: the amount is encrypted on this device.
+   * The token moves nothing (and does not revert) when the balance is too low, so callers check first.
+   */
+  async sendTokens(to: Address, amount: bigint) {
+    const { cusdt } = this.deployment
+    const enc = await this.encrypt(cusdt, [{ type: 'euint64', value: amount }])
+    return this.send([
+      { to: cusdt, data: encodeFunctionData({ abi: cusdtAbi, functionName: 'confidentialTransfer', args: [to, enc.handles[0], enc.inputProof] }) },
+    ])
+  }
+
   /** Decrypts a prize paid to this wallet. */
   async myPrize(handle: Hex): Promise<bigint> {
     return (await this.decryptPrivately(this.deployment.vault, [handle]))[0]

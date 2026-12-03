@@ -122,6 +122,35 @@ textarea {
   font-size: 0.85rem;
   color: rgb(255 255 255 / 0.75);
   text-align: right;
+  text-decoration: none;
+  border-radius: 8px;
+}
+a.wallet:hover {
+  color: var(--paper);
+  text-decoration: underline;
+}
+a.wallet:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 3px;
+}
+.balance {
+  font: 800 clamp(2.4rem, 9vw, 3.6rem) / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--sun);
+  text-shadow: 3px 3px 0 var(--ink);
+}
+.balance small {
+  font-size: 0.4em;
+  margin-left: 0.4rem;
+}
+.mono {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.notice.ok {
+  background: var(--mint);
+  color: var(--ink);
 }
 
 main {
