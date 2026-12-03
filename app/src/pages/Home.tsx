@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { Mascot } from '../app/mascot'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { myGames, client } from '../app/session'
+import { Working } from '../app/suspense'
 import { Busy, ErrorNote } from '../app/ui'
 import { useAction } from '../app/useGame'
 import { Phase } from '../lib/client'
@@ -38,6 +39,16 @@ export default function Home() {
 
   return (
     <main className="narrow">
+      {busy && (
+        <Working
+          title="Saving your seat."
+          tips={[
+            'A wallet was made for you on this device. No sign-up, no gas.',
+            'The contract is drawing a private shuffle that only you can read.',
+            'Your answers will be encrypted before they leave this screen.',
+          ]}
+        />
+      )}
       <div className="stack loose">
         <div className="stack">
           <Mascot mood="wave" size={120} label="Dial, the Trivault mascot, waving" />

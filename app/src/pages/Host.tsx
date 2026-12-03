@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Confetti, Scene, TimerRing, Tips, useElapsed } from '../app/fx'
+import { Confetti, Scene, TimerRing, useElapsed } from '../app/fx'
 import { Avatar, Mascot } from '../app/mascot'
 import { ANSWER_MARGIN, client, formatToken, hostBank, thinkingTime } from '../app/session'
 import { music, sfx } from '../app/sound'
+import { Doors, Unredact, VaultCrack } from '../app/suspense'
 import { Board, Busy, ErrorNote, LETTERS, Podium, describeRules } from '../app/ui'
 import { useAction, useGame } from '../app/useGame'
 import { decodeContent } from '../lib/bank'
@@ -65,10 +66,16 @@ export default function Host() {
   const joined = players.length
   const sealedCount = game?.answers ?? 0
 
+  const hostTick = phase === Phase.Open && game ? Math.min(thinkingTime(game.roundDuration), game.deadline - ANSWER_MARGIN - now) : 99
+  const allIn = !!game && joined > 0 && sealedCount >= joined
+  // Players' clocks start a few seconds after the host's, so the question stays up a little longer.
+  const cracking = phase === Phase.Reveal || (phase === Phase.Open && (allIn || hostTick <= -4))
+  const starting = phase === Phase.Lobby && busy === 'Starting the game'
+  const drawing = starting || (phase === Phase.Ready && (round === 0 || busy === 'Opening the next question'))
   useEffect(() => {
     if (!isHost) return
-    music.play(phase === Phase.Lobby ? 'lobby' : phase === Phase.Reveal || (phase === Phase.Ready && round === 0) ? 'suspense' : phase === Phase.Open ? 'think' : null)
-  }, [phase, round, isHost])
+    music.play(phase === Phase.Lobby ? 'lobby' : cracking || drawing ? 'suspense' : phase === Phase.Open ? 'think' : null)
+  }, [phase, cracking, drawing, isHost])
   useEffect(() => () => music.play(null), [])
   useEffect(() => {
     if (!isHost) return
@@ -76,7 +83,9 @@ export default function Host() {
       sfx.whoosh()
       ;[0, 1, 2, 3].forEach((i) => setTimeout(() => sfx.pop(i), 150 + i * 110))
     }
-    if (phase === Phase.Ready && round > 0) sfx.correct()
+    if (phase !== Phase.Ready || round === 0) return
+    const timer = setTimeout(() => sfx.correct(), 900) // as the vault doors finish opening
+    return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sceneKey, isHost])
   useEffect(() => {
@@ -93,7 +102,6 @@ export default function Host() {
       setBurst((b) => b + 1)
     }
   }, [podiumStep])
-  const hostTick = phase === Phase.Open && game ? Math.min(thinkingTime(game.roundDuration), game.deadline - ANSWER_MARGIN - now) : 99
   useEffect(() => {
     if (hostTick <= 5 && hostTick > 0) sfx.tick(hostTick <= 2)
     if (hostTick === 0) sfx.timeUp()
@@ -127,7 +135,7 @@ export default function Host() {
       <Confetti burst={burst} />
       <div className="host-grid">
         <div className="stack loose">
-          {game.phase === Phase.Lobby && (
+          {game.phase === Phase.Lobby && !starting && (
             <Scene>
               <p className="lede">Join at {location.host} with the PIN</p>
               <div className="pin-display">{game.pin}</div>
@@ -160,21 +168,25 @@ export default function Host() {
             </Scene>
           )}
 
-          {game.phase === Phase.Ready && game.round === 0 && (
-            <Scene>
-              <Mascot mood="spin" size={180} />
-              <h1>Spinning the dial.</h1>
-              <Tips
-                lines={[
-                  'The contract drew a question with encrypted randomness.',
-                  'Nobody knows which one comes up. Not even you.',
-                  'Fetching the proof and opening the round.',
-                ]}
-              />
-            </Scene>
+          {drawing && (
+            <VaultCrack
+              id={`draw-${gameId}-${game.round + 1}`}
+              title={game.round === 0 ? 'Drawing the first question.' : `Drawing question ${game.round + 1}.`}
+              steps={[
+                game.round === 0 ? { label: game.phase === Phase.Ready ? 'Seats locked' : 'Locking the seats', done: game.phase === Phase.Ready } : { label: 'Scores banked', after: 600 },
+                { label: 'Question drawn with sealed randomness', after: 2600 },
+                { label: 'Network unseals the draw', after: 9000 },
+                { label: 'Question opens', done: false },
+              ]}
+              tips={[
+                'Nobody knows which question comes up. Not even you.',
+                'Every player gets the four options in a private order.',
+                'Answers are encrypted on each player\'s device before they leave it.',
+              ]}
+            />
           )}
 
-          {game.phase === Phase.Open && content && (
+          {game.phase === Phase.Open && content && !cracking && (
             <div className="stack">
               <div className="row spread">
                 <span className="round-tag">
@@ -182,7 +194,9 @@ export default function Host() {
                 </span>
                 {thinkLeft > 0 ? <TimerRing secondsLeft={thinkLeft} total={thinking} /> : <span className="chip">Collecting the last answers…</span>}
               </div>
-              <p className="question big">{content.text}</p>
+              <p className="question big">
+                <Unredact text={content.text} />
+              </p>
               <div className="options pop">
                 {content.options.map((o, i) => (
                   <div key={i} className="option static neutral" style={{ animationDelay: `${i * 110}ms` }}>
@@ -212,22 +226,36 @@ export default function Host() {
             </div>
           )}
 
-          {game.phase === Phase.Reveal && (
-            <Scene>
-              <Mascot mood="spin" size={180} />
-              <h1>{game.finalPending ? 'Unsealing the final scores.' : 'Unsealing the answer.'}</h1>
-              <Tips
-                lines={[
-                  'The network is decrypting only what this round reveals.',
+          {cracking && (
+            <div className="stack">
+              <span className="round-tag">
+                Question {game.round} of {game.rounds}
+              </span>
+              {content && <p className="question">{content.text}</p>}
+              <VaultCrack
+                id={`crack-${gameId}-${game.round}`}
+                title={game.finalPending ? 'Cracking open the final scores.' : 'Cracking open the answer.'}
+                steps={[
+                  {
+                    label: allIn || game.phase === Phase.Reveal ? 'Every answer is sealed' : `Sealed answers coming in: ${game.answers} of ${players.length}`,
+                    done: allIn || game.phase === Phase.Reveal || now > game.deadline,
+                  },
+                  { label: 'Round closed', done: game.phase === Phase.Reveal },
+                  { label: 'Network unseals the result', done: game.phase === Phase.Reveal && elapsed > 7000 },
+                  { label: 'Contract checks the proof', done: false },
+                ]}
+                tips={[
+                  'Only the right answer gets decrypted. Who picked what stays sealed for good.',
                   'The contract checks a proof before it believes the result.',
-                  'Who picked what stays sealed for good.',
+                  'Scores are added up while still encrypted.',
                 ]}
               />
-            </Scene>
+            </div>
           )}
 
-          {game.phase === Phase.Ready && game.round > 0 && (
+          {game.phase === Phase.Ready && game.round > 0 && !drawing && (
             <div className="stack">
+              <Doors key={sceneKey} />
               <span className="round-tag">
                 After question {game.round} of {game.rounds}
               </span>
@@ -269,6 +297,7 @@ export default function Host() {
 
           {game.phase === Phase.Finished && (
             <div className="stack loose">
+              <Doors key={sceneKey} />
               <h1>Final podium</h1>
               <Podium players={players} winners={winners} revealed={podiumStep} />
               {podiumStep >= 3 && (
@@ -298,7 +327,7 @@ export default function Host() {
             </div>
           )}
 
-          {busy && <Busy>{busy}…</Busy>}
+          {busy && !cracking && !drawing && <Busy>{busy}…</Busy>}
           <ErrorNote message={error ?? netError} />
           {!lastRound && game.phase === Phase.Open && <p className="quiet">The round closes by itself when time is up or everyone has answered.</p>}
         </div>

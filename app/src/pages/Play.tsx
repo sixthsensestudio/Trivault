@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Confetti, Glyph, Scene, TimerRing, Tips, useElapsed } from '../app/fx'
+import { Confetti, Glyph, Scene, TimerRing, useElapsed } from '../app/fx'
 import { Avatar, Mascot } from '../app/mascot'
 import { ANSWER_MARGIN, client, formatToken, picks, seedCache, thinkingTime } from '../app/session'
 import { music, sfx } from '../app/sound'
+import { Doors, SealScene, Unredact, VaultCrack } from '../app/suspense'
 import { Board, Busy, ErrorNote, Podium, Sealed, describeRules } from '../app/ui'
 import { useAction, useGame } from '../app/useGame'
 import { decodeContent } from '../lib/bank'
@@ -103,14 +104,19 @@ export default function Play() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, stage])
 
+  // Once the round is over for this player, the wait for the result is staged as cracking the vault.
+  const allIn = !!game && players.length > 0 && game.answers >= players.length
+  const myClock = game ? Math.min(game.deadline - ANSWER_MARGIN, (shownAt ?? now) + thinkingTime(game.roundDuration)) - now : 99
+  const cracking = phase === Phase.Reveal || (phase === Phase.Open && stage === 'answers' && (hasAnswered ? allIn || myClock <= 0 : myClock <= -3))
+
   // Music follows the phase.
   useEffect(() => {
     if (!me) return
     music.play(
-      phase === Phase.Lobby ? 'lobby' : phase === Phase.Reveal || (phase === Phase.Ready && round === 0) ? 'suspense' : phase === Phase.Open && !hasAnswered ? 'think' : null,
+      phase === Phase.Lobby ? 'lobby' : cracking || (phase === Phase.Ready && round === 0) ? 'suspense' : phase === Phase.Open && !hasAnswered ? 'think' : null,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, round, hasAnswered, !!me])
+  }, [phase, round, hasAnswered, cracking, !!me])
   useEffect(() => () => music.play(null), [])
   const crowd = players.length
   useEffect(() => {
@@ -122,12 +128,15 @@ export default function Play() {
   useEffect(() => {
     if (!me) return
     if (phase === Phase.Open) sfx.whoosh()
-    if (phase === Phase.Ready && round > 0) {
+    if (phase !== Phase.Ready || round === 0) return
+    // The verdict lands as the vault doors finish opening.
+    const timer = setTimeout(() => {
       if (wasRight === true) {
         sfx.correct()
         setBurst((b) => b + 1)
       } else if (wasRight === false) sfx.wrong()
-    }
+    }, 900)
+    return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sceneKey, !!me])
 
@@ -182,6 +191,7 @@ export default function Play() {
     sfx.tap()
     const option = layout[position]
     setChosen(position)
+    setTimeout(() => sfx.stamp(), 750)
     const ok = await run('Sending your sealed answer', async () => {
       await c.submitAnswer(gameId, position)
       picks.set(gameId, round, option)
@@ -244,28 +254,32 @@ export default function Play() {
         )}
 
         {game.phase === Phase.Ready && game.round === 0 && (
-          <Scene>
-            <Mascot mood="spin" size={170} />
-            <h1>Spinning the dial.</h1>
-            <Tips
-              lines={[
-                'The contract is drawing a question with encrypted randomness.',
-                'Nobody knows which one comes up. Not even the host.',
-                'Your answer options are shuffled just for you.',
-              ]}
-            />
-          </Scene>
+          <VaultCrack
+            id={`draw-${gameId}-1`}
+            title="Drawing the first question."
+            steps={[
+              { label: 'Seats locked', after: 600 },
+              { label: 'Question drawn with sealed randomness', after: 2600 },
+              { label: 'Network unseals the draw', after: 9000 },
+              { label: 'Question opens', done: false },
+            ]}
+            tips={[
+              'Nobody knows which question comes up. Not even the host.',
+              'Your answer options are shuffled just for you.',
+              'Your taps are being encrypted ahead of time, so answering is instant.',
+            ]}
+          />
         )}
 
-        {game.phase === Phase.Open && content && (
+        {game.phase === Phase.Open && content && !cracking && (
           <div className="stack">
             <div className="row spread">
               <span className="round-tag">
                 Question {game.round} of {game.rounds}
               </span>
-              {showOptions && !answered && secondsLeft > 0 && <TimerRing secondsLeft={secondsLeft} total={thinking} size={84} />}
+              {showOptions && !answered && chosen === null && secondsLeft > 0 && <TimerRing secondsLeft={secondsLeft} total={thinking} size={84} />}
             </div>
-            <p className={`question ${stage === 'intro' ? 'intro' : ''}`}>{content.text}</p>
+            <p className={`question ${stage === 'intro' ? 'intro' : ''}`}>{stage === 'intro' ? <Unredact text={content.text} /> : content.text}</p>
 
             {stage === 'intro' ? (
               <Scene tone="compact">
@@ -274,15 +288,13 @@ export default function Play() {
               </Scene>
             ) : !layout ? (
               <Busy>Decrypting your private shuffle…</Busy>
-            ) : answered ? (
-              <Scene tone="compact">
-                <Mascot mood="hush" size={130} />
-                <p className="result-banner">Locked in. Nobody can see what you picked.</p>
-                {myPick !== undefined && <p className="picked-line">You chose “{content.options[myPick]}”</p>}
-                <p className="quiet">
-                  {game.answers} of {players.length} answers sealed
-                </p>
-              </Scene>
+            ) : answered || (busy && chosen !== null) ? (
+              <SealScene
+                text={content.options[myPick ?? (chosen !== null ? layout[chosen] : 0)]}
+                landed={answered}
+                sealedCount={Math.max(game.answers, 1)}
+                total={players.length}
+              />
             ) : secondsLeft <= 0 && !busy ? (
               <Scene tone="compact">
                 <Mascot mood="sad" size={120} />
@@ -304,41 +316,58 @@ export default function Play() {
                 ))}
               </div>
             )}
-            {busy && <Busy>{busy}…</Busy>}
+            {busy && chosen === null && <Busy>{busy}…</Busy>}
             {overdue > 25 && (
               <button className="btn plain" disabled={!!busy} onClick={() => void run('Closing the round', () => c.closeRound(gameId))}>
                 Close the round
               </button>
             )}
-            {showOptions && !answered && secondsLeft > 0 && (
+            {showOptions && !answered && chosen === null && secondsLeft > 0 && (
               <p className="quiet">Your options are in an order only you have, so positions mean nothing to anyone else.</p>
             )}
           </div>
         )}
 
-        {game.phase === Phase.Reveal && (
-          <Scene>
-            <div className="vault-door" aria-hidden>
-              <Mascot mood="spin" size={170} />
-            </div>
-            <h1>{game.finalPending ? 'Unsealing the final scores.' : 'Unsealing the answer.'}</h1>
-            <Tips
-              lines={[
-                'The network is decrypting only what this round reveals.',
+        {cracking && (
+          <div className="stack">
+            <span className="round-tag">
+              Question {game.round} of {game.rounds}
+            </span>
+            <VaultCrack
+              id={`crack-${gameId}-${game.round}`}
+              title={game.finalPending ? 'Cracking open the final scores.' : 'Cracking open the answer.'}
+              steps={[
+                {
+                  label: allIn || game.phase === Phase.Reveal ? 'Every answer is sealed' : `Sealed answers coming in: ${game.answers} of ${players.length}`,
+                  done: allIn || game.phase === Phase.Reveal || now > game.deadline,
+                },
+                { label: 'Round closed', done: game.phase === Phase.Reveal },
+                { label: 'Network unseals the result', done: game.phase === Phase.Reveal && elapsed > 7000 },
+                { label: 'Contract checks the proof', done: false },
+              ]}
+              chip={answered ? 'Locked in: your answer is in the vault' : 'No answer from you this round'}
+              tips={[
+                'Only the right answer gets decrypted. Who picked what stays sealed for good.',
                 'The contract checks a proof before it believes the result.',
-                'Who picked what stays sealed for good.',
+                'Scores are added up while still encrypted.',
               ]}
             />
-            {now - game.lastActivity > 40 && (
+            {(overdue > 25 && game.phase === Phase.Open) && (
+              <button className="btn plain" disabled={!!busy} onClick={() => void run('Closing the round', () => c.closeRound(gameId))}>
+                Close the round
+              </button>
+            )}
+            {game.phase === Phase.Reveal && now - game.lastActivity > 40 && (
               <button className="btn plain" disabled={!!busy} onClick={() => void run('Unsealing the results', () => c.publishResults(gameId))}>
                 Unseal the results
               </button>
             )}
-          </Scene>
+          </div>
         )}
 
         {game.phase === Phase.Ready && game.round > 0 && (
           <div className="stack">
+            <Doors key={sceneKey} />
             <span className="round-tag">
               After question {game.round} of {game.rounds}
             </span>
@@ -375,6 +404,7 @@ export default function Play() {
 
         {game.phase === Phase.Finished && (
           <div className="stack loose">
+            <Doors key={sceneKey} />
             <h1>{podiumStep < 3 ? 'And the podium is…' : onPodium ? `You're on the podium, ${me.nickname}.` : 'Final podium.'}</h1>
             <Podium players={players} winners={winners} revealed={podiumStep} />
             {podiumStep >= 3 && onPodium && (

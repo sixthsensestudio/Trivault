@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ROUND_GRACE, client, hostBank, myGames } from '../app/session'
+import { Working } from '../app/suspense'
 import { Busy, ErrorNote } from '../app/ui'
 import { useAction } from '../app/useGame'
 import { type Question, SAMPLE_BANK, validateQuestion } from '../lib/bank'
@@ -69,6 +70,16 @@ export default function HostNew() {
 
   return (
     <main>
+      {busy && (
+        <Working
+          title={busy === 'Sealing the answer key' ? 'Building your vault.' : 'Locking the prize in the vault.'}
+          tips={[
+            'Every right answer is encrypted on this device before it leaves.',
+            'The contract stores the key sealed. Not even you can read it back.',
+            'Your players will need no wallet and no gas.',
+          ]}
+        />
+      )}
       <form className="stack loose" onSubmit={create}>
         <div className="stack">
           <h1>Set up your game.</h1>

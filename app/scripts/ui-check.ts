@@ -53,6 +53,9 @@ async function main() {
   await shot(host, '3-host-lobby')
   await shot(players[0], '4-player-lobby')
   await host.getByRole('button', { name: /Start with 2 players/ }).click()
+  await host.waitForTimeout(3500)
+  await shot(host, '4b-host-drawing')
+  await shot(players[0], '4c-player-drawing')
 
   for (let round = 1; round <= 2; round++) {
     for (const p of players) await p.getByText(`Question ${round} of 2`).waitFor({ timeout: WAIT })
@@ -68,11 +71,15 @@ async function main() {
     // Both tap straight away: thinking time is running for each of them.
     await players[0].locator('.option').first().click()
     await players[1].locator('.option').nth(1).click()
+    if (round === 1) {
+      await players[0].waitForTimeout(1400)
+      await shot(players[0], '6c-player-sealing')
+    }
     await players[0].getByText('Locked in').waitFor({ timeout: WAIT })
     console.log(`round ${round}: answer locked in ${((Date.now() - tapped) / 1000).toFixed(1)}s after the tap`)
     if (round === 1) await shot(players[0], '7-player-locked')
     if (round === 1) {
-      await players[0].waitForTimeout(700)
+      await players[0].waitForTimeout(6000)
       await shot(players[0], '7b-player-unsealing')
       await shot(host, '7c-host-unsealing')
     }

@@ -1171,6 +1171,288 @@ textarea.input {
   }
 }
 
+/* ------------------------------------------------------------------ suspense */
+
+.scene.crack {
+  gap: 0.9rem;
+}
+.rattle {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 28px;
+  -webkit-tap-highlight-color: transparent;
+}
+.rattle:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 4px;
+}
+.rattle[data-on='true'] {
+  animation: rattle 420ms cubic-bezier(0.3, 1.6, 0.4, 1);
+}
+@keyframes rattle {
+  20% {
+    transform: rotate(-9deg) scale(1.08);
+  }
+  50% {
+    transform: rotate(7deg) scale(1.05);
+  }
+  75% {
+    transform: rotate(-3deg);
+  }
+}
+
+.combo {
+  display: flex;
+  gap: 0.5rem;
+}
+.reel {
+  width: 3rem;
+  height: 3.8rem;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--sun);
+  font: 800 2.2rem/3.8rem var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow: hidden;
+  box-shadow: 4px 4px 0 rgb(14 20 64 / 0.5);
+}
+.reel .strip {
+  display: block;
+  animation: roll 0.5s steps(10) infinite;
+  filter: blur(0.6px);
+}
+.reel .strip span {
+  display: block;
+  height: 3.8rem;
+}
+@keyframes roll {
+  to {
+    transform: translateY(-100%);
+  }
+}
+.reel.locked {
+  background: var(--sun);
+  color: var(--ink);
+  animation: reel-lock 420ms cubic-bezier(0.2, 1.7, 0.3, 1);
+}
+@keyframes reel-lock {
+  from {
+    transform: translateY(-14px) scale(1.15);
+  }
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+  text-align: left;
+  font-weight: 600;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  opacity: 0.55;
+  transition: opacity 300ms;
+}
+.steps li.done,
+.steps li.now {
+  opacity: 1;
+}
+.steps .dot {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  border: 3px solid currentColor;
+}
+.steps li.now .dot {
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+.steps li.done .dot {
+  border-color: var(--mint);
+  background: var(--mint)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='%230e1440' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 80% no-repeat;
+  animation: dot-done 380ms cubic-bezier(0.2, 1.8, 0.3, 1);
+}
+@keyframes dot-done {
+  from {
+    transform: scale(0.3);
+  }
+}
+
+/* redaction bars that lift off, or come down */
+.unredact .w,
+.redact .w {
+  border-radius: 6px;
+  box-decoration-break: clone;
+}
+.unredact .w {
+  animation: unredact 460ms ease both;
+}
+@keyframes unredact {
+  0%,
+  55% {
+    color: transparent;
+    background: var(--ink);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.redact .w {
+  animation: redact 320ms ease 350ms forwards;
+}
+@keyframes redact {
+  to {
+    color: transparent;
+    background: var(--ink);
+  }
+}
+
+.seal-card {
+  position: relative;
+  width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  padding: 1.1rem 1.3rem;
+  font: 800 1.3rem var(--display);
+  box-shadow: 5px 5px 0 var(--ink);
+  animation: seal-settle 420ms cubic-bezier(0.2, 1.3, 0.3, 1) both;
+}
+@keyframes seal-settle {
+  from {
+    transform: scale(1.06) rotate(-1.5deg);
+  }
+}
+.seal-card .stamp {
+  position: absolute;
+  right: -10px;
+  top: -20px;
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  transform: rotate(-12deg);
+  animation: stamp 420ms cubic-bezier(0.2, 1.5, 0.3, 1) 750ms both;
+}
+.seal-card.landed .stamp {
+  background: var(--mint);
+  transition: background 400ms;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: scale(3.2) rotate(24deg);
+  }
+}
+
+.doors {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  pointer-events: none;
+}
+.doors i {
+  flex: 1;
+  position: relative;
+  background: var(--sun);
+  border: 6px solid var(--ink);
+  animation: door-left 900ms cubic-bezier(0.7, 0, 0.2, 1) 280ms forwards;
+}
+.doors i:last-child {
+  animation-name: door-right;
+}
+.doors i::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 90px;
+  height: 180px;
+  margin-top: -90px;
+  background: var(--paper);
+  border: 6px solid var(--ink);
+}
+.doors i:first-child::after {
+  right: -6px;
+  border-right: 0;
+  border-radius: 90px 0 0 90px;
+}
+.doors i:last-child::after {
+  left: -6px;
+  border-left: 0;
+  border-radius: 0 90px 90px 0;
+}
+@keyframes door-left {
+  to {
+    transform: translateX(-103%);
+  }
+}
+@keyframes door-right {
+  to {
+    transform: translateX(103%);
+  }
+}
+
+.working {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: var(--cobalt);
+  color: var(--paper);
+  animation: working-in 300ms ease both;
+}
+@keyframes working-in {
+  from {
+    opacity: 0;
+  }
+}
+.creep {
+  width: min(320px, 80vw);
+  height: 14px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  overflow: hidden;
+}
+.creep i {
+  display: block;
+  height: 100%;
+  width: 96%;
+  border-radius: 999px;
+  background: var(--sun);
+  transform-origin: left;
+  animation: creep 70s cubic-bezier(0, 0.9, 0.3, 1) both;
+}
+@keyframes creep {
+  from {
+    transform: scaleX(0.03);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

@@ -145,6 +145,21 @@ export const sfx = {
     }
     noise(1.0, 0.8, 0.1, 9000, 3000)
   },
+  /** A tumbler of the combination falls into place. */
+  clunk() {
+    note(140, 0, 0.08, 'square', 0.2, 70)
+    note(N.G5, 0.04, 0.14, 'triangle', 0.16)
+  },
+  /** The seal comes down on an answer. */
+  stamp() {
+    noise(0, 0.12, 0.25, 320, 120)
+    note(110, 0, 0.16, 'sine', 0.3, 55)
+  },
+  /** The vault doors slide apart. */
+  doors() {
+    noise(0.2, 0.75, 0.14, 300, 2600)
+    note(98, 0.2, 0.6, 'sawtooth', 0.06, 196)
+  },
   /** Coins leaving the vault. */
   payout() {
     for (let i = 0; i < 7; i++) note(N.C6 * (1 + (i % 3) * 0.12), i * 0.07, 0.09, 'sine', 0.16)
