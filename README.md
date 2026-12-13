@@ -10,12 +10,42 @@ the winners.
 
 Built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming).
 
+| | |
+| --- | --- |
+| **Play** | https://trivault-app.vercel.app (host from one device, join from phones with the PIN) |
+| **Video pitch** | VIDEO_LINK |
+| **X post** | X_POST_LINK |
+| **Contracts** | [Trivault](https://sepolia.etherscan.io/address/0xEE2feBA8eE0DC4d718Ba8ecbE69F66382E4A901F) · [TrivaultVault](https://sepolia.etherscan.io/address/0xeb0e72687F1aBEf5B22B3138ED1A8b54241b1AFF) · [TrivaultPaymaster](https://sepolia.etherscan.io/address/0x23007a6eE0cFAA594ED857e8BbF3BC3C0331Ab42) on Sepolia |
+
 > **Disclaimer.** Trivault is an experimental hackathon project running on the Sepolia test network. It has
-> not been audited. Prizes are testnet tokens with no monetary value, and nothing here is gambling, a
-> financial product or financial advice. Your wallet key is stored in this browser only: clearing site data
-> deletes it. Use at your own risk.
+> not been audited, and it is not affiliated with, endorsed by or operated by Zama. Prizes are testnet
+> tokens with no monetary value, and nothing here is gambling, a financial product or financial advice.
+> Your wallet key is stored in this browser only: clearing site data deletes it. Use at your own risk.
 
 The same disclaimer is shown at the bottom of every screen of the app (`app/src/app/disclaimer.ts`).
+
+## For judges
+
+Where to look for each criterion of the Confidential Gaming bounty:
+
+| Criterion | In Trivault |
+| --- | --- |
+| Gameplay and UX | No wallet, no gas, no install: join with a PIN like a party quiz. On-chain waits are staged as part of the show ([How it feels to play](#how-it-feels-to-play)). |
+| Confidentiality design | Answer key, every answer, scores, per-player option order and prizes are encrypted, and the game could not work otherwise ([What stays encrypted](#what-stays-encrypted)). |
+| Fairness | Questions are drawn with `FHE.randEuint16()` and the draw is accepted only with a KMS proof. Question texts are committed up front, and every result is checked against a KMS proof ([Fairness](#fairness)). |
+| Functionality | Deployed on Sepolia and played end to end there, from prize lock to payout. `npm run e2e` replays a whole game against the live contracts ([Deploy to Sepolia](#deploy-to-sepolia)). |
+| Code quality | 29 contract tests on the FHEVM mock, plus scripts that play a full game headlessly, through the UI, and on a Sepolia fork ([Tests](#tests)). |
+
+### Try it in two minutes
+
+1. Open https://trivault-app.vercel.app on a laptop and choose to host. The app mints test cUSDT for you; write
+   questions or keep the eight sample ones it fills in, lock a prize and start the lobby.
+2. Open the same address on a phone (or a private window) and enter the six-digit PIN.
+3. Play a round. Your score is decrypted only on your device. When the game ends the vault pays the
+   winner, and the wallet page (the address in the top bar) shows the decrypted prize.
+
+The bundler runs on a free instance that sleeps when idle, so the very first action after a quiet spell can
+take up to a minute.
 
 ## How a game goes
 
@@ -175,9 +205,14 @@ Sepolia's per-transaction gas cap.
 2. `cd hardhat && npm run deploy:sepolia`. This deploys the contracts, deposits ETH for the paymaster, and
    writes the addresses to `app/src/lib/generated.ts`.
 3. Put a relayer key in `app/.env` (`RELAYER_PRIVATE_KEY`; it can be the same key).
-4. `cd app && npm run build && npm start`, or deploy the repo to Render with the included `render.yaml` and
-   set `RELAYER_PRIVATE_KEY` there.
-5. Check `GET /api/health` for the relayer balance and paymaster deposit.
+4. Run the app and the bundler. Either:
+   - **One server:** `cd app && npm run build && npm start` serves both. The included `render.yaml` deploys
+     this to Render; set `RELAYER_PRIVATE_KEY` there.
+   - **Static app plus bundler (the live setup):** the bundler runs on Render (`cd app && npm ci`, then
+     `npm start`, with `CHAIN_ID=11155111`, `RELAYER_PRIVATE_KEY`, and `ALLOWED_ORIGINS` set to the app's
+     origin). The app is built with `VITE_CHAIN_ID=11155111` and `VITE_BUNDLER_URL=https://<bundler>/api/bundler`
+     and served by Vercel (`app/vercel.json` adds the cross-origin isolation headers the FHE runtime needs).
+5. Check `GET /api/health` on the bundler for the relayer balance and paymaster deposit.
 
 To verify the deployment end to end: `cd app && CHAIN_ID=11155111 npm run e2e` while the server is running.
 
