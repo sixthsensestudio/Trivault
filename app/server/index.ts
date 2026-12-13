@@ -43,6 +43,25 @@ app.use((_req, res, next) => {
   next()
 })
 
+// The app may be served from another origin (e.g. a static host) with VITE_BUNDLER_URL pointing here.
+// ALLOWED_ORIGINS is a comma-separated list; unset means any origin may call the API.
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean)
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin
+  if (origin && (!allowedOrigins.length || allowedOrigins.includes(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+  }
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204)
+    return
+  }
+  next()
+})
+
 app.post('/api/bundler', async (req, res) => {
   // JSON-RPC quantities are hex strings. Receipts from some nodes carry extra numeric fields as bigints.
   const body = JSON.stringify(await bundler.rpc(req.body), (_key, value) => (typeof value === 'bigint' ? `0x${value.toString(16)}` : value))
